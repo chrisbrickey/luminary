@@ -8,6 +8,7 @@ from langchain_core.documents import Document
 
 from src.configs.common import RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
+from src.utils.corpus_manifest import CorpusManifest, build_manifest, load_manifest, write_manifest
 
 # Test constants
 TEST_AUTHOR = "voltaire"
@@ -300,3 +301,77 @@ class TestScrapWikisourceMain:
         # Verify save was called with custom directory
         output_path = mock_save.call_args[0][1]
         assert str(output_path).startswith("custom/dir")
+
+
+OTHER_DOCUMENT_ID = "test-doc-other"
+OTHER_ENTRY = {"page_01.json": "aa"}
+
+
+@pytest.fixture
+def scrape_dirs(tmp_path: Path) -> tuple[Path, Path]:
+    """Output directory and manifest path, both under tmp_path."""
+    return tmp_path / "raw", tmp_path / "manifest.json"
+
+
+def _run_scrape(
+    scrape_dirs: tuple[Path, Path],
+    sample_documents: list[Document],
+    *extra_args: str,
+) -> None:
+    """Run main() against a fake loader, writing real pages under tmp_path."""
+    output_path, manifest_path = scrape_dirs
+    argv = [
+        "scrape_wikisource.py", "--author", TEST_AUTHOR,
+        "--output-path", str(output_path), "--manifest-path", str(manifest_path),
+        *extra_args,
+    ]
+    with patch("sys.argv", argv), patch("scripts.scrape_wikisource.WikisourceLoader") as loader_class:
+        loader_class.return_value.load.return_value = sample_documents
+        from scripts.scrape_wikisource import main
+        main()
+
+
+class TestScrapeManifestRefresh:
+    """The manifest changes only when the Product Owner asks for it."""
+
+    def test_scrape_without_flag_leaves_absent_manifest_absent(
+        self, scrape_dirs: tuple[Path, Path], sample_documents: list[Document]
+    ) -> None:
+        _run_scrape(scrape_dirs, sample_documents)
+
+        assert (scrape_dirs[0] / TEST_DOCUMENT_ID / "page_01.json").exists()
+        assert not scrape_dirs[1].exists()
+
+    def test_scrape_without_flag_leaves_existing_manifest_byte_identical(
+        self, scrape_dirs: tuple[Path, Path], sample_documents: list[Document]
+    ) -> None:
+        write_manifest(CorpusManifest(documents={TEST_DOCUMENT_ID: {"page_01.json": "stale"}}), scrape_dirs[1])
+        before = scrape_dirs[1].read_bytes()
+
+        _run_scrape(scrape_dirs, sample_documents)
+
+        assert scrape_dirs[1].read_bytes() == before
+
+    def test_refresh_flag_writes_manifest_matching_scraped_pages(
+        self, scrape_dirs: tuple[Path, Path], sample_documents: list[Document]
+    ) -> None:
+        _run_scrape(scrape_dirs, sample_documents, "--refresh-manifest")
+
+        assert load_manifest(scrape_dirs[1]) == build_manifest(scrape_dirs[0])
+
+    def test_refresh_flag_replaces_stale_entry_and_keeps_other_documents(
+        self, scrape_dirs: tuple[Path, Path], sample_documents: list[Document]
+    ) -> None:
+        write_manifest(
+            CorpusManifest(documents={
+                TEST_DOCUMENT_ID: {"page_99.json": "stale"},
+                OTHER_DOCUMENT_ID: OTHER_ENTRY,
+            }),
+            scrape_dirs[1],
+        )
+
+        _run_scrape(scrape_dirs, sample_documents, "--refresh-manifest")
+
+        refreshed = load_manifest(scrape_dirs[1]).documents
+        assert refreshed[OTHER_DOCUMENT_ID] == OTHER_ENTRY
+        assert refreshed[TEST_DOCUMENT_ID] == build_manifest(scrape_dirs[0]).documents[TEST_DOCUMENT_ID]

@@ -99,6 +99,7 @@ VALID_EVAL_RUN_DICT = {
         "embedding_model": "test-embedding",
         "retrieval_chunk_count": "10",
         "retrieval_chunk_size": "700",
+        "corpus_version": "abc123def456",
     },
     "effective_thresholds": {
         "test_metric": 0.7,
@@ -645,6 +646,16 @@ def test_format_eval_report_stub_includes_metadata(tmp_path: Path) -> None:
         if value is not None:
             expected = f"**{field_info.title}:** {value}"
             assert expected in result, f"Should include {field_name} as '{expected}'"
+
+
+def test_format_eval_report_stub_includes_corpus_version(tmp_path: Path) -> None:
+    """Test that the stub shows which corpus version the eval was measured on."""
+    artifact_path = tmp_path / "artifact.json"
+    artifact_path.write_text(json.dumps(VALID_EVAL_RUN_DICT))
+
+    result = format_eval_report_stub(artifact_path, STUB_CREATED_AT)
+
+    assert "**Corpus Version:** abc123def456" in result
 
 
 def test_format_eval_report_stub_includes_metrics_table(tmp_path: Path) -> None:

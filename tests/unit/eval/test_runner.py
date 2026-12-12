@@ -1,5 +1,6 @@
 """Unit tests for evaluation runner"""
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -10,7 +11,10 @@ from tests.fake_authors import FAKE_AUTHOR_A, FAKE_AUTHOR_B
 from src.configs.common import ENGLISH_ISO_CODE, FRENCH_ISO_CODE
 from src.eval.metrics.base import MetricSpec, FALLBACK_THRESHOLD
 from src.schemas.chat import ChatResponse
+from src.eval.runner import get_system_snapshot
 from src.schemas.eval import EvalRun, GoldenDataset, GoldenExample, MetricResult
+from src.utils.corpus_manifest import CorpusManifest, compute_corpus_version, write_manifest
+from src.utils.ollama_health import OllamaRuntimeState
 
 
 # -- Shared test constants and methods ---
@@ -911,3 +915,42 @@ class TestRunEval:
         second_call = mock_chain.invoke.call_args_list[1]
         assert second_call[0][0] == QUESTION_002  # positional arg: question
         assert second_call[1]["language"] == FRENCH_ISO_CODE  # kwarg: language
+
+
+# --- get_system_snapshot corpus version ---
+
+MANIFEST_A = CorpusManifest(documents={"test-doc-001": {"page_01.json": "aa"}})
+MANIFEST_B = CorpusManifest(documents={"test-doc-001": {"page_01.json": "bb"}})
+
+
+@pytest.fixture
+def no_ollama() -> Any:
+    """Keep the snapshot from probing a real Ollama server."""
+    with patch("src.eval.runner.capture_ollama_state", return_value=OllamaRuntimeState()):
+        yield
+
+
+class TestGetSystemSnapshotCorpusVersion:
+    def test_stamps_version_computed_from_manifest(self, tmp_path: Path, no_ollama: Any) -> None:
+        manifest_path = tmp_path / "manifest.json"
+        write_manifest(MANIFEST_A, manifest_path)
+
+        snapshot = get_system_snapshot(manifest_path=manifest_path)
+
+        assert snapshot.corpus_version == compute_corpus_version(MANIFEST_A)
+
+    def test_different_manifests_give_different_versions(self, tmp_path: Path, no_ollama: Any) -> None:
+        path_a = tmp_path / "a.json"
+        path_b = tmp_path / "b.json"
+        write_manifest(MANIFEST_A, path_a)
+        write_manifest(MANIFEST_B, path_b)
+
+        version_a = get_system_snapshot(manifest_path=path_a).corpus_version
+        version_b = get_system_snapshot(manifest_path=path_b).corpus_version
+
+        assert version_a != version_b
+
+    def test_version_is_none_when_manifest_is_missing(self, tmp_path: Path, no_ollama: Any) -> None:
+        snapshot = get_system_snapshot(manifest_path=tmp_path / "absent.json")
+
+        assert snapshot.corpus_version is None

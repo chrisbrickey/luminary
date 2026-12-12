@@ -433,6 +433,7 @@ def test_get_system_snapshot_returns_all_fields() -> None:
         "embedding_model",
         "retrieval_chunk_count",
         "retrieval_chunk_size",
+        "corpus_version",
     }
     ollama_best_effort_fields = {
         "ollama_pid",
@@ -974,6 +975,13 @@ class TestCLIIntegration:
         golden_dir.mkdir(parents=True)
         _create_golden_dataset_file(directory=golden_dir, num_examples=1)
 
+        # Arrange: Copy the real manifest to the default relative path, resolved before chdir
+        import os
+        import shutil
+        real_manifest = Path("corpus/manifest.json").resolve()
+        (tmp_path / "corpus").mkdir()
+        shutil.copy(real_manifest, tmp_path / "corpus" / "manifest.json")
+
         # Arrange: Mock chain
         mock_chain = Mock(spec=Runnable)
         mock_chain.invoke.return_value = ChatResponse(
@@ -981,7 +989,6 @@ class TestCLIIntegration:
         )
 
         # Act: Run with no arguments, using production defaults
-        import os
         original_cwd = os.getcwd()
         try:
             os.chdir(tmp_path)

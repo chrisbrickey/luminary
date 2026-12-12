@@ -105,9 +105,9 @@ pkill ollama && open -a Ollama
 Ingestion is automated with scripts. Ingestion components are designed to be idempotent so re-running scripts will update existing data rather than creating duplicates.
 
 The unified `ingest.py` script runs the entire ingestion pipeline:
-- **Scrape phase:** Fetches source data from online sources, parses HTML, and saves documents as JSON files to target (at `data/raw/<document_id>/` in local env)
+- **Scrape phase:** Fetches source data from online sources, parses HTML, and saves documents as JSON files to target (at `corpus/raw/<document_id>/`, tracked in git)
 - **Embed phase:** Loads documents from storage, splits them into overlapping chunks with added metadata, embeds the chunks, and stores in a vector database (at `data/chroma_db/` in local env)
-_If you only need to run a portion of the pipeline, see `docs/ingestion-pipeline-details.md` for lower-level scripts._
+_If you only need to run a portion of the pipeline, see `docs/ingestion-pipeline-details.md`._
 
 ```
 # run everything - all parts of ingestion pipeline for all sources and all authors
@@ -122,7 +122,7 @@ uv run python scripts/ingest.py --author voltaire
 | Flag                                                                                                           | Description | Default              |
 |-----------------|-------------|----------------------|
 | `--author` | Author key to process. | all authors included |
-| `--raw-data-path` | Base directory for scraped documents | `data/raw`           |
+| `--raw-data-path` | Base directory for scraped documents | `corpus/raw`         |
 | `--skip-scrape` | Skip scraping phase and use existing scraped documents | false                |
 | `--skip-embed` | Skip embedding phase (only scrape documents)  | false                |
 | `--verbose` | Debugging with verbose logging | false                |
@@ -231,10 +231,13 @@ luminary/
 ├── pyproject.toml           # project metadata, dependencies, and configuration
 ├── uv.lock                  # locked dependency versions
 │
-├── data/                    (gitignored)
-│   ├── chroma_db/           # ChromaDB vector database
+├── corpus/                  (tracked)
+│   ├── manifest.json        # sha256 of every raw page; source of the corpus version
 │   └── raw/
 │       └── <document_id>/   # scraped documents saved as JSON
+│
+├── data/                    (derived, gitignored)
+│   └── chroma_db/           # ChromaDB vector database
 │
 ├── docs/
 │   └── eval_reports/        # narrative reports that document improvements per eval run

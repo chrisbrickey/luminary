@@ -3,8 +3,11 @@
 import os
 from pathlib import Path
 
-# Raw documents path; Used by scraping and embedding scripts
-RAW_DATA_PATH = Path("data/raw")
+# Tracked raw documents path; Used by scraping and embedding scripts
+RAW_DATA_PATH = Path("corpus/raw")
+
+# Hash manifest pinning the raw documents
+CORPUS_MANIFEST_PATH = Path("corpus/manifest.json")
 
 # Vector database path; Configured per environment via CHROMA_DB_PATH env var
 # Defaults to "data/chroma_db" for local development

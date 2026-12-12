@@ -142,6 +142,7 @@ class TestSystemSnapshot:
             "ollama_uptime_seconds": "3600",
             "ollama_version": "0.1.42",
             "ollama_loaded_models": '{"models":[]}',
+            "corpus_version": "abc123def456",
         }
         sv = SystemSnapshot(**kwargs)
         assert sv.model_dump() == kwargs
@@ -165,6 +166,14 @@ class TestSystemSnapshot:
         for field_name in SystemSnapshot.model_fields:
             if field_name not in ("chat_model", "commit"):
                 assert getattr(sv, field_name) is None
+
+    def test_corpus_version_is_optional_so_older_artifacts_load(self) -> None:
+        sv = SystemSnapshot(**{"chat_model": "test-model"})
+        assert sv.corpus_version is None
+
+    def test_corpus_version_is_preserved(self) -> None:
+        sv = SystemSnapshot(corpus_version="abc123def456")
+        assert sv.corpus_version == "abc123def456"
 
     def test_constructed_from_empty_dict(self) -> None:
         sv = SystemSnapshot(**{})
