@@ -27,6 +27,7 @@
 **Eval Artifacts:**
 - Eval runs are saved to `evals/runs/` (gitignored) as timestamped JSON files with filename format: `{YYYY-MM-DD}T{HH-MM-SS}.json`.
 - Contains all example results, aggregate scores, and system snapshot metadata for traceability
+- The system snapshot includes a `corpus_version` (digest of `corpus/manifest.json`) that changes when the corpus changes. See "Pinned corpus" in `docs/ingestion-pipeline-details.md`.
 
 **Narrative Evaluation Reports:**
 - CLI tooling pre-populates markdown files (stored at `docs/eval_reports/`) engineers can use to document analysis of eval runs and related improvements.

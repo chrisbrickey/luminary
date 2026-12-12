@@ -51,6 +51,14 @@ MULTI-AGENT DEBATE (under development)
 ```
 
 
+## Pinned corpus
+
+The raw pages in `corpus/raw/` are tracked in git and pinned by `corpus/manifest.json`, which lists a sha256 hash for every page.
+- The embed phase verifies each document against the manifest and fails on any drift, naming the document and page.
+- Scraping never changes the manifest unless you pass `--refresh-manifest` to `scripts/scrape_wikisource.py`. Review the resulting diff and commit it.
+- Eval artifacts record a `corpus_version` (a 12 character digest of the manifest) so results can be tied to the exact corpus.
+
+
 ## Run ingestion scripts separately
 
 This section contains information on the individual scripts for scraping and embedding that are both used by the single, unified command in the Setup section of top-level `README.md`.
@@ -63,15 +71,17 @@ uv run python scripts/scrape_wikisource.py
 # scrape only documents tagged with author: Voltaire
 uv run python scripts/scrape_wikisource.py --author voltaire
 ```
-_Output: data/raw/voltaire_lettres_philosophiques-1734/page_01.json, page_02.json, ..._
+_Output: corpus/raw/voltaire_lettres_philosophiques-1734/page_01.json, page_02.json, ..._
 
 **Options:**
 - `--author` (optional): Author key to scrape. Defaults to all configured authors. Currently available: `voltaire`
-- `--output-path` (optional): Base directory for saving scraped documents (default: `data/raw`)
+- `--output-path` (optional): Base directory for saving scraped documents (default: `corpus/raw`)
+- `--manifest-path` (optional): Corpus manifest file (default: `corpus/manifest.json`)
+- `--refresh-manifest` (optional): Rebuild the manifest entries of the scraped documents, keeping other documents' entries. Off by default, so scraping never changes the manifest unless asked. Review and commit the diff.
 - `--verbose` (optional): Debugging with verbose logging
 
 **Output location:**
-Documents are saved to `data/raw/<document_id>/` as `page_NN.json` files containing:
+Documents are saved to `corpus/raw/<document_id>/` as `page_NN.json` files containing:
 - `page_content`: The extracted text content
 - `metadata`: Document metadata including `document_id`, `document_title`, `author`, `source` URL, and `page_number`
 
@@ -89,8 +99,12 @@ uv run python scripts/embed_and_store.py --author voltaire
 ```
 **Options:**
 - `--author` (optional): Author key to process. Defaults to all configured authors. Currently available: `voltaire`
-- `--input-path` (optional): Base directory containing scraped documents (default: `data/raw`)
+- `--input-path` (optional): Base directory containing scraped documents (default: `corpus/raw`)
+- `--manifest-path` (optional): Corpus manifest to verify against (default: `corpus/manifest.json`)
 - `--verbose` (optional): Debugging with verbose logging
+
+**Corpus verification:**
+Before loading, each document is hashed and compared to `corpus/manifest.json`. Any changed, missing, or extra page stops ingestion with a non-zero exit and names the document and page. A missing manifest also stops ingestion; create it with `--refresh-manifest` on the scrape script. See "Pinned corpus" above.
 
 **Output location:**
 Embeddings are stored in the ChromaDB vector database (at `data/chroma_db/` in local env) with collection name `philosophes`.

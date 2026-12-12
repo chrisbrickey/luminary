@@ -1,6 +1,7 @@
 """Unit tests for scripts/embed_and_store.py."""
 
 from pathlib import Path
+from typing import NamedTuple
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,6 +10,7 @@ from langchain_core.documents import Document
 from src.configs.common import RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
 from src.configs.vectorstore_config import COLLECTION_NAME
+from src.utils.corpus_manifest import build_manifest, write_manifest
 
 # Test constants
 TEST_AUTHOR = "voltaire"
@@ -18,6 +20,32 @@ TEST_DOCUMENT_ID = "voltaire_lettres_philosophiques-1734"
 # Test data for helper function tests (not testing defaults)
 TEST_INPUT_PATH = "test/input"
 TEST_DB_PATH = "test/db"
+
+
+class PinnedCorpus(NamedTuple):
+    raw_path: Path
+    manifest_path: Path
+
+    @property
+    def cli_args(self) -> list[str]:
+        return ["--input-path", str(self.raw_path), "--manifest-path", str(self.manifest_path)]
+
+
+@pytest.fixture
+def pinned_corpus(tmp_path: Path) -> PinnedCorpus:
+    """A fake raw page for the test document, with a manifest that matches it."""
+    raw_path = tmp_path / "raw"
+    document_dir = raw_path / TEST_DOCUMENT_ID
+    document_dir.mkdir(parents=True)
+    (document_dir / "page_01.json").write_text('{"page_content": "sample-text"}')
+    manifest_path = tmp_path / "manifest.json"
+    write_manifest(build_manifest(raw_path), manifest_path)
+    return PinnedCorpus(raw_path, manifest_path)
+
+
+def _drift(corpus: PinnedCorpus) -> None:
+    """Change the page on disk so it no longer matches the manifest."""
+    (corpus.raw_path / TEST_DOCUMENT_ID / "page_01.json").write_text('{"page_content": "changed-text"}')
 
 
 @pytest.fixture
@@ -108,21 +136,22 @@ class TestEmbedAndStoreMain:
         mock_ollama: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test successful embedding for a single author."""
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
         mock_ollama.return_value = None
 
-        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR]):
+        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
             from scripts.embed_and_store import main
             main()
 
         # Verify Ollama check was called
         mock_ollama.assert_called_once()
 
-        # Verify load was called with correct default path
-        expected_path = Path(RAW_DATA_PATH) / TEST_DOCUMENT_ID
+        # Verify load was called with the input path
+        expected_path = pinned_corpus.raw_path / TEST_DOCUMENT_ID
         mock_load.assert_called_once_with(expected_path)
 
         # Verify chunk was called with documents
@@ -146,13 +175,14 @@ class TestEmbedAndStoreMain:
         mock_ollama: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test that no --author flag processes all configured authors."""
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
         mock_ollama.return_value = None
 
-        with patch("sys.argv", ["embed_and_store.py"]):
+        with patch("sys.argv", ["embed_and_store.py", *pinned_corpus.cli_args]):
             from scripts.embed_and_store import main
             main()
 
@@ -176,9 +206,10 @@ class TestEmbedAndStoreMain:
         mock_ollama: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test using custom input directory."""
-        custom_input = "custom/input"
+        custom_input = str(pinned_corpus.raw_path)
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
         mock_ollama.return_value = None
@@ -186,7 +217,8 @@ class TestEmbedAndStoreMain:
         with patch("sys.argv", [
             "embed_and_store.py",
             "--author", TEST_AUTHOR,
-            "--input-path", custom_input
+            "--input-path", custom_input,
+            "--manifest-path", str(pinned_corpus.manifest_path),
         ]):
             from scripts.embed_and_store import main
             main()
@@ -215,12 +247,13 @@ class TestEmbedAndStoreMain:
         self,
         mock_load: MagicMock,
         mock_ollama: MagicMock,
+        pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test that FileNotFoundError exits with error."""
         mock_ollama.return_value = None
         mock_load.side_effect = FileNotFoundError("Directory not found")
 
-        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR]):
+        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
             from scripts.embed_and_store import main
             with pytest.raises(SystemExit) as exc_info:
                 main()
@@ -253,6 +286,7 @@ class TestEmbedAndStoreMain:
         mock_ollama: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test that embedding exception exits with error."""
         mock_load.return_value = sample_documents
@@ -260,11 +294,79 @@ class TestEmbedAndStoreMain:
         mock_ollama.return_value = None
         mock_embed.side_effect = Exception("Embedding failed")
 
-        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR]):
+        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
             from scripts.embed_and_store import main
             with pytest.raises(SystemExit) as exc_info:
                 main()
             assert exc_info.value.code == 1
+
+
+class TestEmbedAndStoreMainCorpusPin:
+    """main() refuses a drifted or unpinned corpus."""
+
+    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.chunk_documents")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_drifted_corpus_exits_non_zero_naming_document(
+        self,
+        mock_load: MagicMock,
+        mock_chunk: MagicMock,
+        mock_embed: MagicMock,
+        mock_ollama: MagicMock,
+        pinned_corpus: PinnedCorpus,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _drift(pinned_corpus)
+
+        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
+            from scripts.embed_and_store import main
+            with pytest.raises(SystemExit) as exc_info:
+                main()
+
+        assert exc_info.value.code != 0
+        assert TEST_DOCUMENT_ID in capsys.readouterr().err
+        mock_chunk.assert_not_called()
+        mock_embed.assert_not_called()
+
+    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.chunk_documents")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_missing_manifest_exits_non_zero_with_refresh_hint(
+        self,
+        mock_load: MagicMock,
+        mock_chunk: MagicMock,
+        mock_embed: MagicMock,
+        mock_ollama: MagicMock,
+        pinned_corpus: PinnedCorpus,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        pinned_corpus.manifest_path.unlink()
+
+        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
+            from scripts.embed_and_store import main
+            with pytest.raises(SystemExit) as exc_info:
+                main()
+
+        assert exc_info.value.code != 0
+        assert "--refresh-manifest" in capsys.readouterr().err
+        mock_embed.assert_not_called()
+
+    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.embed_author")
+    def test_manifest_path_flag_is_forwarded(
+        self,
+        mock_embed_author: MagicMock,
+        mock_ollama: MagicMock,
+    ) -> None:
+        mock_embed_author.return_value = 1
+
+        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, "--manifest-path", "test/manifest.json"]):
+            from scripts.embed_and_store import main
+            main()
+
+        assert Path(mock_embed_author.call_args.kwargs["manifest_path"]) == Path("test/manifest.json")
 
 
 class TestEmbedAuthor:
@@ -280,6 +382,7 @@ class TestEmbedAuthor:
         mock_embed: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test that embed_author returns number of chunks stored."""
         mock_load.return_value = sample_documents
@@ -287,7 +390,9 @@ class TestEmbedAuthor:
 
         from scripts.embed_and_store import embed_author
         mock_logger = MagicMock()
-        num_chunks = embed_author(TEST_AUTHOR, TEST_INPUT_PATH, mock_logger)
+        num_chunks = embed_author(
+            TEST_AUTHOR, str(pinned_corpus.raw_path), mock_logger, manifest_path=pinned_corpus.manifest_path
+        )
 
         assert num_chunks == len(sample_chunks)
 
@@ -316,17 +421,63 @@ class TestEmbedAuthor:
         mock_embed: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test that correct paths are constructed for document loading."""
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
 
-        custom_input = "custom/input"
+        custom_input = str(pinned_corpus.raw_path)
 
         from scripts.embed_and_store import embed_author
         mock_logger = MagicMock()
-        embed_author(TEST_AUTHOR, custom_input, mock_logger)
+        embed_author(TEST_AUTHOR, custom_input, mock_logger, manifest_path=pinned_corpus.manifest_path)
 
         # Verify correct input path
         expected_input = Path(custom_input) / TEST_DOCUMENT_ID
         mock_load.assert_called_once_with(expected_input)
+
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.chunk_documents")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_drifted_document_raises_before_loading_or_embedding(
+        self,
+        mock_load: MagicMock,
+        mock_chunk: MagicMock,
+        mock_embed: MagicMock,
+        pinned_corpus: PinnedCorpus,
+    ) -> None:
+        """Test that a drifted document is refused and nothing is loaded, chunked or embedded."""
+        from scripts.embed_and_store import embed_author
+        from src.utils.corpus_manifest import CorpusMismatchError
+
+        _drift(pinned_corpus)
+
+        with pytest.raises(CorpusMismatchError, match=TEST_DOCUMENT_ID):
+            embed_author(
+                TEST_AUTHOR, str(pinned_corpus.raw_path), MagicMock(), manifest_path=pinned_corpus.manifest_path
+            )
+
+        mock_load.assert_not_called()
+        mock_chunk.assert_not_called()
+        mock_embed.assert_not_called()
+
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_missing_manifest_raises_file_not_found(
+        self,
+        mock_load: MagicMock,
+        mock_embed: MagicMock,
+        pinned_corpus: PinnedCorpus,
+    ) -> None:
+        """Test that a missing manifest file stops ingestion before any embedding."""
+        from scripts.embed_and_store import embed_author
+
+        pinned_corpus.manifest_path.unlink()
+
+        with pytest.raises(FileNotFoundError):
+            embed_author(
+                TEST_AUTHOR, str(pinned_corpus.raw_path), MagicMock(), manifest_path=pinned_corpus.manifest_path
+            )
+
+        mock_embed.assert_not_called()

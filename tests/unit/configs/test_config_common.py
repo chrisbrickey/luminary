@@ -10,6 +10,8 @@ use the configs and error handling is tested at that level.
 from pathlib import Path
 
 from src.configs.common import (
+    CORPUS_MANIFEST_PATH,
+    RAW_DATA_PATH,
     DEFAULT_CHAT_MODEL,
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_LLM_SEED,
@@ -28,6 +30,16 @@ def test_vector_db_path_points_to_chroma_db() -> None:
     assert VECTOR_DB_PATH == Path("data/chroma_db")
     assert VECTOR_DB_PATH.name == "chroma_db"
     assert VECTOR_DB_PATH.parent == Path("data")
+
+
+def test_raw_data_path_is_tracked_corpus_directory() -> None:
+    """Test that RAW_DATA_PATH points to the tracked corpus/raw directory."""
+    assert RAW_DATA_PATH == Path("corpus/raw")
+
+
+def test_corpus_manifest_path_is_next_to_raw_pages() -> None:
+    """Test that CORPUS_MANIFEST_PATH points to corpus/manifest.json."""
+    assert CORPUS_MANIFEST_PATH == Path("corpus/manifest.json")
 
 
 def test_default_chat_model_is_string() -> None:

@@ -8,26 +8,29 @@ This separation enables programmatic use (e.g., scripts, notebooks) and simplifi
 
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from langchain_core.runnables import Runnable
 
-from src.configs.common import DEFAULT_CHAT_MODEL, DEFAULT_EMBEDDING_MODEL
+from src.configs.common import CORPUS_MANIFEST_PATH, DEFAULT_CHAT_MODEL, DEFAULT_EMBEDDING_MODEL
 from src.configs.vectorstore_config import DEFAULT_K
 from src.eval.metrics.base import METRIC_REGISTRY, is_metric_applicable
 from src.schemas.chat import ChatResponse
 from src.schemas.eval import AggregateScores, EvalRun, ExampleResult, GoldenDataset, MetricResult, SystemSnapshot
 from src.utils.chunker import DEFAULT_CHUNK_SIZE
+from src.utils.corpus_manifest import compute_corpus_version, load_manifest
 from src.utils.ollama_health import capture_ollama_state
 
 # Auto-register all metrics; Skip unused import warning
 import src.eval.metrics  # noqa: F401
 
 
-def get_system_snapshot() -> SystemSnapshot:
+def get_system_snapshot(manifest_path: Path = CORPUS_MANIFEST_PATH) -> SystemSnapshot:
     """Capture system snapshot for reproducibility.
 
     If git is unavailable or not in a repo, commit will be "unknown".
+    corpus_version is None when the corpus manifest is absent.
     This method is intentionally public for testing and extensibility.
     """
     try:
@@ -38,6 +41,11 @@ def get_system_snapshot() -> SystemSnapshot:
         ).strip()
     except (subprocess.CalledProcessError, FileNotFoundError):
         commit = "unknown"
+
+    try:
+        corpus_version: str | None = compute_corpus_version(load_manifest(manifest_path))
+    except FileNotFoundError:
+        corpus_version = None
 
     ollama_state = capture_ollama_state()
     return SystemSnapshot(
@@ -50,6 +58,7 @@ def get_system_snapshot() -> SystemSnapshot:
         ollama_uptime_seconds=ollama_state.uptime_seconds,
         ollama_version=ollama_state.version,
         ollama_loaded_models=ollama_state.loaded_models,
+        corpus_version=corpus_version,
     )
 
 

@@ -214,6 +214,7 @@ class SystemSnapshot(BaseModel):
     ollama_uptime_seconds: str | None = Field(default=None, title="Ollama Uptime (seconds)", description="Elapsed seconds since the Ollama server process started")
     ollama_version: str | None = Field(default=None, title="Ollama Version", description="Version string reported by the Ollama server at run time")
     ollama_loaded_models: str | None = Field(default=None, title="Ollama Loaded Models", description="JSON-serialized snapshot of models currently resident in Ollama at run time; captures warm-state context")
+    corpus_version: str | None = Field(default=None, title="Corpus Version", description="Short digest of the pinned raw corpus manifest at run time")
 
 
 class AggregateScores(BaseModel):

@@ -8,10 +8,11 @@ import argparse
 import logging
 from pathlib import Path
 
-from src.configs.common import RAW_DATA_PATH
+from src.configs.common import CORPUS_MANIFEST_PATH, RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
 from src.document_loaders.wikisource_loader import WikisourceLoader
 from src.utils.cli_helpers import exit_on_error, resolve_authors, validate_author
+from src.utils.corpus_manifest import CorpusManifest, build_manifest, load_manifest, write_manifest
 from src.utils.io import save_documents_to_disk
 from src.utils.logging import setup_cli_logging
 
@@ -59,6 +60,21 @@ def scrape_author(author: str, output_base_path: str, logger: logging.Logger) ->
     return len(saved_paths)
 
 
+def refresh_manifest(raw_path: str, manifest_path: str, author_keys: list[str], logger: logging.Logger) -> None:
+    """Rebuild manifest entries for the given authors' documents, keeping all other entries."""
+    try:
+        documents = load_manifest(manifest_path).documents
+    except FileNotFoundError:
+        documents = {}
+    rebuilt = build_manifest(raw_path).documents
+    for author in author_keys:
+        document_id = INGEST_CONFIGS[author].document_id
+        if document_id in rebuilt:
+            documents[document_id] = rebuilt[document_id]
+    write_manifest(CorpusManifest(documents=documents), manifest_path)
+    logger.info(f"✓ Refreshed corpus manifest at {manifest_path}")
+
+
 def main() -> None:
     """Main entry point for the scraper script."""
     parser = argparse.ArgumentParser(
@@ -77,6 +93,17 @@ def main() -> None:
         help=f"Base directory for saving scraped documents (default: {RAW_DATA_PATH})"
     )
     parser.add_argument(
+        "--manifest-path",
+        type=str,
+        default=None,
+        help=f"Corpus manifest file (default: {CORPUS_MANIFEST_PATH})"
+    )
+    parser.add_argument(
+        "--refresh-manifest",
+        action="store_true",
+        help="Rebuild the manifest entries of the scraped documents (default: manifest untouched)"
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable debug logging"
@@ -87,6 +114,8 @@ def main() -> None:
     # Evaluate default arguments at runtime, avoiding variable setting at import time
     if args.output_path is None:
         args.output_path = str(RAW_DATA_PATH)
+    if args.manifest_path is None:
+        args.manifest_path = str(CORPUS_MANIFEST_PATH)
 
     # Setup logging
     logger = setup_cli_logging(verbose=args.verbose)
@@ -103,6 +132,9 @@ def main() -> None:
         for author in authors_to_scrape:
             num_saved = scrape_author(author, args.output_path, logger)
             total_saved += num_saved
+
+        if args.refresh_manifest:
+            refresh_manifest(args.output_path, args.manifest_path, authors_to_scrape, logger)
 
         logger.info(f"\n{'='*70}")
         logger.info(f"✓ SCRAPING COMPLETE")

@@ -20,6 +20,7 @@ The eval run and its golden dataset that were used as the initial input to this 
 - **Ollama Uptime (seconds):** [value]
 - **Ollama Version:** [value]
 - **Ollama Loaded Models:** [value]
+- **Corpus Version:** [value]
 
 
 ## Eval Run Summary
