@@ -460,7 +460,7 @@ Notes:
 ---
 
 ## Testing Strategy
-**Follow Test Development Workflow**:  See top of `eval-harness-plan_v3.md`.
+**Follow Test Development Workflow**:  See top of `eval-harness-spec_v3.md`.
 
 ```python
 # tests/unit/eval/golden/test_dataset_generation.py
