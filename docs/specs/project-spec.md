@@ -2,15 +2,15 @@
 
 ## Context
 Luminary is a RAG chatbot where Enlightenment philosophers (e.g., Voltaire, Olympe de Gouges) answer questions grounded in their historical texts. 
-It will feature an ingestion pipeline (initially integrated with Wikisource), retrieval-augmented chat with per-philosopher persona prompts, bilingual support (French/English), a multi-philosopher debate mode with LangChain agents, a deterministic + LLM-as-judge evaluation harness, and deployment to Heroku with configurable LLM/embedding providers. 
+It will feature an ingestion pipeline (initially integrated with Wikisource), retrieval-augmented chat with per-philosopher persona prompts, bilingual support (French/English), a multi-philosopher salon mode with LangChain agents, a deterministic + LLM-as-judge evaluation harness, and deployment to Heroku with configurable LLM/embedding providers. 
 This plan covers the complete system from project scaffolding through production deployment. This plan should be updated throughout development to reflect new decisions. This plan is intended to be read by coding agents. It is intentionally not optimized for human readers.
 
 ## Hosting target: Heroku
 
-All design decisions should keep Heroku deployment in mind:
+Public hosting is tracked as stories in `BACKLOG.md`, not as steps in this plan. All design decisions should keep Heroku deployment in mind:
 
-1. **ChromaDB storage** Heroku has an ephemeral filesystem. Database path configured via `CHROMA_DB_PATH` env var (implemented 2026-03-19). Step 17 introduces `ChromaDBConfig` with `EMBEDDED` (local dev) and `SERVER` (production) modes via env vars.
-2. **LLM + embeddings** Heroku cannot run Ollama. Step 18 adds provider abstraction: `LLM_PROVIDER` and `EMBEDDING_PROVIDER` env vars to swap between Ollama (local) and hosted APIs (Anthropic, OpenAI).
+1. **ChromaDB storage** Heroku has an ephemeral filesystem. Database path configured via `CHROMA_DB_PATH` env var (implemented 2026-03-19). The index ships with the build; a ChromaDB server mode is iced in the backlog.
+2. **LLM + embeddings** Heroku cannot run Ollama, so chat and embedding providers are selected by environment variable (see the backlog).
 3. **Port binding** `Procfile` binds Streamlit web UI to `$PORT`.
 
 **Design rule:** prefer injectable dependencies (LLM, embeddings, retriever) over hardcoded defaults so local and hosted implementations can be swapped via configuration without touching business logic.
@@ -26,7 +26,7 @@ All design decisions should keep Heroku deployment in mind:
 - **Before:** Scripts had `--db` CLI flags, UI had "Database Path" input, functions accepted `persist_dir` parameters
 - **After:** All removed. `VECTOR_DB_PATH` in `src/configs/common.py` reads from `CHROMA_DB_PATH` environment variable (defaults to "data/chroma_db")
 - **Rationale:** Simplifies API by treating database location as infrastructure concern rather than user-facing parameter. Don't anticipate needing more than one vector database per environment or sharding.
-- **Impact:** Affects Steps 5–10, 15–17; see "DB path override removal (2026-03-19)" deviation notes in affected steps
+- **Impact:** Affects the vector store, retrieval, ingestion, chat, UI, and agent steps; see "DB path override removal (2026-03-19)" deviation notes in affected steps
 
 ## Prerequisites (manual)
 - Install Ollama: https://ollama.ai
@@ -380,7 +380,7 @@ All test development in this plan follows this workflow:
 ## ✅ Step 12: Language detection utility
 - **Goal:** Standalone language detection module, decoupled from the chain (chain already has `{language}` placeholder from Step 8)
 - Add dependency: `langdetect` (add via `uv add langdetect`)
-- Create `src/utils/language.py`: `detect_language(text, default="fr", min_length=15) -> str` using `langdetect.detect_langs()` returns default if text shorter than `min_length` or top language confidence < 0.7; graceful fallback on exception
+- Create `src/utils/language.py`: `detect_language(text, default="fr", min_length=15) -> str` using `langdetect.detect_langs()` return LOCALIZATION_LANGUAGES default if text shorter than `min_length` or top language confidence < 0.7; graceful fallback on exception
 - Wire into CLI/UI: Both `scripts/chat.py` and `chat_ui.py` call `detect_language(question)` before invoking chain; pass detected language to `chain.invoke({"question": ..., "language": ...})`; chain sets `ChatResponse.language` from input
 - **Test:** `tests/unit/utils/test_language.py` French/English detection, empty/whitespace → default, short text → default, low-confidence → default, exception → default
 - **Test:** `tests/unit/chains/test_chat_chain.py` add tests verifying chain accepts language parameter and passes it to prompt correctly
@@ -398,30 +398,40 @@ All test development in this plan follows this workflow:
   - All 290 tests pass (18 unit + 5 integration + 3 external + existing tests); mypy type checking passes
   - README updated with language detection documentation in Architecture section and CLI/UI usage notes
   - Created `tests/external/` directory for external-only test files (separate from integration tests which don't make real network calls)
+  - `SUPPORTED_LANGUAGES` renamed to `LOCALIZATION_LANGUAGES` because this set does not prevent users with other languages from using the app. Language detection improves user experience by providing localized UI elements and guiding the agent to use the user's language. The app is optimized for French and English, but it can handle any natural language that is supported by the underlying chat LLM. So there's no need to block functionality completely if the user submits a prompt in a language for which the app doesn't have translations for UI elements. The UI elements default to English in that case.
 
 ## Step 13: Evaluation harness
-- Follow detail on eval-harness-plan_v3.md.
+- Follow detail on eval-harness-spec_v3.md.
 
 ## Step 14: Gouges corpus + persona + eval expansion
-- **Goal:** Add second philosopher with her own texts, prompt, and registry entry; expand eval dataset to include Gouges examples; verify quality with eval harness
+- **Goal:** Add second philosopher with their own texts, prompt, and registry entry; expand eval dataset to include Gouges examples; verify quality with eval harness
 
 ### A. Add Gouges philosopher
+
 **Goal:** Extend the system to support Olympe de Gouges as a second philosopher
-- Create `src/prompts/gouges.py` Gouges system prompt (her voice, mandatory citations from her texts, responds in `{language}`, passionate advocacy for women's rights); export `build_gouges_prompt() -> ChatPromptTemplate`
-- Register `"gouges": AuthorConfig(prompt_factory=build_gouges_prompt, exit_message=<personalized message>)` in `_AUTHOR_CONFIGS` in `chat_chain.py`
+
+- **First, extract a shared persona prompt and an author prompt contract** (no behaviour change for Voltaire):
+  - Move everything generic out of `src/prompts/voltaire.py` (citation rules, citation placement, verbatim source titles, response language, formatting examples) into a shared base prompt.
+  - Define a validated contract for what each author file must supply: personality and voice, opening phrases for responses, and the exit message. `voltaire.py` keeps only what injects Voltaire's personality.
+  - Why: without this, adding Gouges means copying the generic rules, and every later prompt fix would need to land in each copy. The contract makes a missing author field fail at load time rather than in production.
+  - **Test:** the existing prompt tests confirm the assembled Voltaire prompt is equivalent to today's; a new test confirms an author prompt missing a required field fails validation with a clear error.
+- Create `src/prompts/gouges.py` supplying only Gouges's personality through the contract (Gouges's voice, passionate advocacy for women's rights); the shared base prompt supplies mandatory citations and responding in `{language}`; export `build_gouges_prompt() -> ChatPromptTemplate`
+- Register `"gouges": AuthorConfig(prompt_factory=build_gouges_prompt, exit_message=<personalized message>)` in `AUTHOR_CONFIGS` in `src/configs/authors.py`
 - Add `GOUGES_DECLARATION` (a `WikisourceCollection` instance) to `src/configs/loader_configs.py`
 - Register `INGEST_CONFIGS["gouges"] = GOUGES_DECLARATION` in `loader_configs.py`
 - **Expand golden dataset:** Update `data/eval/golden_dataset.json` to **v2.0** add 3-4 Gouges examples covering women's rights, social contracts; ensure both Voltaire and Gouges examples present
-- **Test:** `tests/unit/prompts/test_gouges.py` assert prompt template has correct placeholders (`{context}`, `{question}`, `{language}`); assert `"gouges"` registered in `_AUTHOR_CONFIGS`
+- **Test:** `tests/unit/prompts/test_gouges.py` assert prompt template has correct placeholders (`{context}`, `{question}`, `{language}`); assert `"gouges"` registered in `AUTHOR_CONFIGS`
 - **Test:** `tests/unit/chains/test_chat_chain.py` add test for `author="gouges"` in `build_chain` (mock LLM); assert it selects Gouges prompt
 - **Test:** `tests/unit/configs/test_loader_configs.py` add tests: validate GOUGES_DECLARATION fields, `INGEST_CONFIGS["gouges"]` points to correct collection specification
-- **README:** Update Technology table if new deps; update CLI flags docs to show `gouges` as valid `--author` value; note that `scripts/ingest.py --author gouges` populates her corpus
-- **Update this plan:** Mark subsection A `✅`, note any deviations
+- **Test:** once Gouges is registered, remove the skip on `TestGoldenDataset.test_extra_author_in_metadata_raises` in `tests/unit/schemas/test_eval.py` (skipped with "Requires multiple authors in AUTHOR_CONFIGS to test properly") and make it pass
+- **README:** Update Technology table if new deps; update CLI flags docs to show `gouges` as valid `--author` value; note that `scripts/ingest.py --author gouges` populates the Gouges corpus
 
 ### B. Two-philosopher improvement cycle
-TODO: Update this subsection based on any updates to Step 13.
+
 **Goal:** Confirms that eval harness and improvement workflow work for multiple philosophers, not just Voltaire. Determine if system design handles diverse philosophical voices equally well.
-- **Prerequisites:** Gouges corpus ingested (`scripts/ingest.py --author gouges`), golden dataset v2.0 created (subsection A)
+
+**Prerequisites:** Gouges corpus ingested (`scripts/ingest.py --author gouges`), golden dataset created (subsection A)
+
 - Run evaluations for both philosophers:
   - `uv run python scripts/run_eval.py --author voltaire --language fr`
   - `uv run python scripts/run_eval.py --author gouges --language fr`
@@ -430,153 +440,87 @@ TODO: Update this subsection based on any updates to Step 13.
   - Are there philosopher-specific patterns (e.g., Voltaire better at citations, Gouges better at faithfulness)?
   - Do both philosophers struggle with the same metrics, or different ones?
 - Analyze Gouges-specific issues:
-  - Same categories as Step 13G (retrieval, faithfulness, citation_accuracy, citation_placement, forbidden_phrases)
-  - Additional consideration: Do Gouges examples require different chunk size or retrieval parameters than Voltaire?
+  - Review results against each metric in the eval artifact.
+  - Additionally, determine whether Gouges examples require different chunk size or retrieval parameters than Voltaire?
 - Implement fixes:
   - May involve editing `src/prompts/gouges.py`, `data/eval/golden_dataset.json`, or shared configs
   - Consider whether fixes should be philosopher-specific or apply to both
 - Re-run both evaluations to verify improvements
 - **Optional:** Run English evaluations if time permits (`--language en`)
-- **Document findings:** Add subsection to this plan under "Deviations" noting:
-  - Comparative scores (Voltaire vs Gouges, before/after)
-  - Philosopher-specific issues discovered
-  - Changes made to fix issues
-  - Whether improvements were isolated or system-wide
-- **Update this plan:** Mark subsection B `✅`, mark Step 14 `✅`, document findings
-
-## Step 15: Philosopher agents + debate
-- **Goal:** LangChain agents that can decide when and how to retrieve; debate orchestrator runs multiple agents against the same question
-- **Note:** Debate responses will be evaluated as part of Step 16 (eval runner + CLI); no golden dataset changes needed in this step
-- Add DEBATE PIPELINE to README.md Architecture Overview:
-```
-DEBATE PIPELINE (planned)
-──────────────────────────────────────────────────────────────
-question → [philosopher_agent(voltaire), philosopher_agent(gouges)] →
-  list[DebateResponse]
-```
-
-### Background: chains vs. agents
-Steps 1–9 implement a RAG chain: a fixed pipeline (retrieve → format → prompt → LLM → respond). A LangChain agent lets the LLM decide which tools to call, in what order, and whether to iterate enabling richer behaviour like follow-up retrieval and self-critique.
-
-### Implementation
-- Create `src/agents/` directory (with `src/agents/__init__.py`) and `tests/unit/agents/` directory
-- Add `DebateResponse` to `src/schemas.py`: `author`, `text`, `retrieved_passage_ids`, `retrieved_source_titles`, `language`; add corresponding tests to `tests/unit/test_schemas.py`
-- Create `src/agents/philosopher_agent.py`:
-  - `build_philosopher_agent(author, llm=None) -> AgentExecutor` (uses `VECTOR_DB_PATH` from config, no persist_dir parameter)
-  - Wraps the author's ChromaDB retriever as a LangChain `Tool`
-  - Uses ReAct-style agent loop; `max_iterations=5`
-  - Returns `DebateResponse`
-- Create `src/agents/debate_orchestrator.py`:
-  - `run_debate(question, authors, llm=None) -> list[DebateResponse]` (uses `VECTOR_DB_PATH` from config, no persist_dir parameter)
-  - Instantiates one `philosopher_agent` per author
-  - Runs **sequentially** (avoids thread-safety issues with shared ChromaDB)
-  - Does **not** synthesize or adjudicate
-- Create `scripts/debate.py` CLI: `--authors voltaire gouges`, `--show-chunks` (no `--db` flag); prints each philosopher's response under their name header + shared Sources footer
-- **Note:** `--authors` accepts multiple values; consider using all registered authors from `_AUTHOR_CONFIGS` as default (or a sensible subset)
-- **Test:** `tests/unit/agents/test_philosopher_agent.py` mock LLM and retriever tool; assert agent calls retrieval, constructs DebateResponse, handles empty retrieval
-- **Test:** `tests/unit/agents/test_debate_orchestrator.py` mock both agents; assert each called once with same question, responses in declared author order
-- **Test:** `tests/unit/test_script_debate.py` mock `run_debate` and `input()`; assert flags forwarded, headers per philosopher, source footer, `--show-chunks` behaviour
-- **README:** Add debate CLI section: command with `--authors`, flags table, example question; add debate row to Example Usage table; update project structure to include `src/agents/`
-- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure.
-
-## Step 16: Add LLM-as-judge to evaluation harness (to augment deterministic metrics)
-- **Goal:** Extend eval harness with LLM-based quality metrics (relevance, groundedness, coherence)
-- **Notes:** 
-  - Basic eval runner and golden datasets exist from previous steps (potentially including use of LLM in creation of the datasets)
-  - This step augments the existing eval harness with an LLM-as-judge capability for subjective quality assessment.
+- **Document findings:** using the existing eval harness and automated eval_report methodology including comparative scores (Voltaire vs Gouges, before/after).
   
-- Create `src/eval/judge.py`: `run_llm_judge(question, response_text, contexts, llm) -> list[MetricResult]` scores relevance, groundedness, coherence on 0-1 scale; parses structured LLM output; clamps to [0,1]; handles unparseable output gracefully
-- Modify `src/eval/runner.py`:
-  - Add `use_llm_judge: bool = False` parameter to `run_eval()`
-  - Add `judge_llm: BaseChatModel | None = None` parameter (defaults to Ollama mistral if None and `use_llm_judge=True`)
-  - When `use_llm_judge=True`, call `run_llm_judge()` for each eval result and append judge metrics to result
-  - Judge metrics to add: Response relevance, Response groundedness, Response completeness (does it answer the question?), Response coherence (is it well-structured?), Hallucination detection (beyond keyword faithfulness), Citation density (too many/few citations?)
-- Modify `scripts/run_eval.py`:
-  - Add `--llm-judge` flag (boolean, defaults to False)
-  - When flag set, pass `use_llm_judge=True` to runner
-  - Update summary table to show judge metrics when present
-  - Add note to output that judge metrics may vary between runs (LLM non-determinism)
-- **Test:** `tests/unit/eval/test_judge.py` valid scores, clamped bounds, unparseable output, missing dimension, LLM invocation (5 tests)
-- **Test:** `tests/unit/eval/test_runner.py` add tests for LLM judge integration: judge enabled, judge disabled, judge with mocked LLM (3 new tests; existing tests from Step 13F should continue to pass)
-- **Test:** `tests/unit/test_scripts/test_script_run_eval.py` add test for `--llm-judge` flag forwarding (1 new test)
-- **README:** Update Evaluation Harness section: explain deterministic vs. LLM-judge metrics, when to use `--llm-judge` flag, note about non-determinism
-- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure.
+**Update this plan:** Mark Step 14 completed `✅`. Document deviations below:
 
-## Step 17: ChromaDB server mode
-- **Goal:** Support both embedded (local) and server (HTTP) ChromaDB modes via env vars
-- **Note:** Basic environment-based path configuration already implemented (2026-03-19): `VECTOR_DB_PATH` in `src/configs/common.py` reads from `CHROMA_DB_PATH` env var (defaults to "data/chroma_db"). This step extends that to support server mode.
-- Create `src/configs/db_config.py`:
-  - `ChromaMode` enum: `EMBEDDED`, `SERVER`
-  - `ChromaDBConfig` Pydantic model: `mode`, `persist_dir` (required for embedded), `host`, `port`
-  - `chromadb_config_from_env() -> ChromaDBConfig`: reads `CHROMA_MODE`, `CHROMA_HOST`, `CHROMA_PORT`, `CHROMA_DB_PATH` (uses `VECTOR_DB_PATH` for embedded mode)
-- Create `src/vectorstores/chroma_client.py`: `build_chroma_vectorstore(config, collection_name, embeddings) -> Chroma`
-  - Embedded: `Chroma(persist_directory=VECTOR_DB_PATH, ...)` (or from config)
-  - Server: `Chroma(client=chromadb.HttpClient(host, port), ...)`
-- Modify `src/vectorstores/chroma.py` and `src/vectorstores/retriever.py`: detect mode from env and use appropriate client factory
-- Create `tests/unit/configs/` if not already exists
-- **Test:** `tests/unit/configs/test_db_config.py` default embedded mode, server mode, validation, env var parsing
-- **Test:** `tests/unit/vectorstores/test_chroma_client.py` embedded uses persist_directory, server uses HttpClient (mock HttpClient)
-- **README:** Add ChromaDB configuration section: env vars table (`CHROMA_MODE`, `CHROMA_DB_PATH`, `CHROMA_HOST`, `CHROMA_PORT`), instructions for `chroma run`, verification command
-- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure.
+## Step 15: Philosopher salon
+- **Goal:**
+  - The user opens a salon with one question. Each chosen philosopher answers it, then responds to what the others said, across a fixed number of rounds.
+  - Every turn is grounded in the speaker's own texts and cites them. Purpose is learning, so there is no host, narration, or stage direction, and no verdict.
+  - LangChain agents decide when and how to retrieve (follow-up retrieval, self-critique), replacing the fixed RAG chain for salon turns.
+  - The salon shows in the web UI turn by turn and downloads as a Markdown transcript.
+- **Out of scope:** the user stepping in mid-salon (icebox: "[Chat] Step into a salon between rounds"); dramatization (icebox: "[UX] Dramatized salon").
+- **Evaluation note:** the golden datasets are not extended for the salon. Part C holds a dedicated evaluation plan.
 
-## Step 18: Heroku deployment
-- **Goal:** Make the app deployable to Heroku with configurable LLM/embedding providers
-- **Note:** The provider configuration portion of this step was moved here from `eval-harness-plan_v3.md`. It is a prerequisite for the OpenAI embedding experiment that is still listed in the `BACKLOG.md`. So we may need to implement the provider configuration earlier if we run that experiment before hosting the app.
+### A. Salon engine and CLI
+- Create `src/agents/` (with `__init__.py`) and `tests/unit/agents/`.
+- Add `src/schemas/salon.py`, exported from `src/schemas/__init__.py`:
+  - `SalonTurn(BaseModel)`: `author`, `round` (1-based), plus every field of `ChatResponse`, so existing eval metrics apply unchanged.
+  - `SalonTranscript(BaseModel)`: `question`, `language`, `authors`, `turns: list[SalonTurn]`.
+- `src/agents/philosopher_agent.py`:
+  - `build_philosopher_agent(author, llm=None)`: ReAct-style agent with the author's ChromaDB retriever as its only tool; `max_iterations=5`; uses `VECTOR_DB_PATH`.
+  - The agent receives the question and the turns so far. In round 1 it answers the question; in later rounds it responds to specific points made by the others, citing only its own texts.
+  - Returns a `SalonTurn`.
+- `src/agents/salon.py`:
+  - `run_salon(question, authors, language, rounds=DEFAULT_SALON_ROUNDS, llm=None) -> Iterator[SalonTurn]`: yields each turn as it finishes so frontends can show progress.
+  - Turns run sequentially (avoids thread-safety issues with shared ChromaDB), in declared author order within each round.
+  - `DEFAULT_SALON_ROUNDS = 2`, `MAX_SALON_ROUNDS = 3` in `src/configs/common.py`; requires at least 2 authors. Cap bounds cost: authors x rounds x up to 5 agent steps.
+  - No synthesis or adjudication.
+- `src/salon/transcript.py`: `render_markdown(transcript) -> str` (question, then each turn under the speaker's name and round, with that turn's sources). Pure function, shared by the CLI and UI.
+- `scripts/salon.py` CLI: `--authors` (default: all registered authors in `AUTHOR_CONFIGS`, `src/configs/authors.py`), `--rounds`, `--show-chunks`, `--save PATH` (writes the Markdown transcript). Language is detected from the question with `detect_language` (`src/utils/language.py`).
+- **Test:** `tests/unit/agents/test_philosopher_agent.py`: mock LLM and retriever tool; agent retrieves, returns a `SalonTurn`, sees earlier turns in round 2+, handles empty retrieval.
+- **Test:** `tests/unit/agents/test_salon.py`: mock agents; turn order is round by round in author order; every agent gets the same question; rejects fewer than 2 authors and rounds above the cap.
+- **Test:** `tests/unit/salon/test_transcript.py`: Markdown contains question, speaker headers per turn, per-turn sources.
+- **Test:** `tests/unit/test_scripts/test_salon.py`: flags forwarded, headers per turn, `--save` writes the file.
+- **Verify:** `uv run python scripts/salon.py --authors voltaire gouges` with a question on rights: round 2 turns refer to the other speaker and still cite only the speaker's own texts.
+- **Check In:** Confirm with the Product Owner before Part B.
 
-### Step 18A: Provider configuration by environment
-- **Why:** Ollama cannot run on a hosted platform, so both the public deployment and the OpenAI embedding experiment are blocked until provider selection is a configuration concern rather than a hardcoded default. Doing this first keeps local development on Ollama untouched.
-- **Test (write first, verify red):** add `tests/unit/configs/test_provider_config.py`; cases should cover: each supported provider (Ollama, Anthropic, OpenAI) selected by env var for both chat and embeddings; no provider variables set → current defaults (Ollama, mistral, bge-m3); unknown provider value → clear error; API keys read from the environment only. Existing unit tests require no changes (they mock LLM and embeddings).
-- Create `src/configs/provider_config.py`:
-  - `LLMProvider` enum: `OLLAMA`, `ANTHROPIC`, `OPENAI`
-  - `EmbeddingProvider` enum: `OLLAMA`, `OPENAI`
-  - `build_llm_from_env() -> BaseChatModel`: reads `LLM_PROVIDER` env var; returns appropriate LangChain chat model
-  - `build_embeddings_from_env() -> Embeddings`: reads `EMBEDDING_PROVIDER` env var
-  - Add `langchain-anthropic` and `langchain-openai` as optional dependency groups
-- Modify `src/chains/chat_chain.py`: `build_default_chain` uses `build_llm_from_env()` and `build_embeddings_from_env()` when env vars are set; falls back to Ollama defaults otherwise
-- **Check In:** Stop and ask the user to confirm the provider builders and chain wiring are satisfactory before moving to subsequent steps.
-- Record the active provider in eval artifacts: eval `SystemSnapshot` records the active provider for each of chat and embeddings so artifacts stay traceable.
-- **Check In:** Stop and ask the user to confirm before moving to Step 18B.
-- **Acceptance criteria:**
-  - Provider and model are selectable by environment variable for both chat and embeddings.
-  - With no provider variables set, behavior is identical to today (Ollama, mistral, bge-m3).
-  - API keys are read from the environment only and never committed.
-  - Eval `SystemSnapshot` records the active provider for each of chat and embeddings so artifacts stay traceable.
-- **README:** Document the provider environment variables and the local default.
+### B. Salon in the web UI
+- `chat_ui.py`: sidebar mode switch, "Chat" (today's behaviour, unchanged) or "Salon".
+- Salon mode: multiselect of authors (at least 2), rounds selector, `st.chat_input` for the opening question.
+- Stream each `SalonTurn` into its own `st.chat_message`, labelled with the author's name and round, with that turn's sources caption (reuse `format_sources` from `src/utils/formatting.py`).
+- When the salon finishes, show `st.download_button` with the `render_markdown` output, built in memory (no disk writes; suits Heroku's ephemeral filesystem). A new question starts a new salon.
+- Localize new UI strings through `src/i18n`.
+- **Test:** extend `tests/unit/test_chat_ui.py`: salon mode renders one message per turn, download button offers the transcript, chat mode unaffected.
+- **Verify:** run the UI, hold a 2-round salon in French and in English, download and open the transcript.
+- **Check In:** Confirm with the Product Owner before Part C.
 
-### Step 18B: Deployment mechanics
-- Create `Procfile`: `web: streamlit run chat_ui.py --server.port=$PORT --server.address=0.0.0.0`
-- Create `runtime.txt`: pin Python 3.14
-- **README:** Add "Deploying to Heroku" section: required env vars, `heroku config:set` commands, note to pre-populate ChromaDB; update project structure diagram to add `Procfile`, `runtime.txt` at root
+### C. Evaluation
+- **Goal:** Show that agents answer at least as well as the chain, and that a salon keeps each philosopher grounded in their own texts.
+- **Agent parity (main gate):** expose each philosopher agent as a `Runnable[str, ChatResponse]` and run the current golden datasets through it in place of the chain. Compare per metric and per language against the latest chain baseline, using the documented noise floor. Any drop beyond noise is fixed or written up as an accepted tradeoff.
+- **Salon checks:** add `scripts/run_eval.py --salon`, which runs `run_salon` with all registered authors on each golden question.
+  - Round 1 turn from the question's own author: scored with every applicable metric, as in a normal run.
+  - All other turns: author-agnostic metrics only (citation consistency, language compliance).
+  - New deterministic metric `author_isolation`: share of a turn's retrieved and cited passages whose chunk metadata belongs to the speaker. Target 1.0 on every turn, including later rounds where the agent has read the others' quotes.
+- **Cost:** record tool calls and wall-clock time per turn in the eval artifact.
+- **Test:** `tests/unit/eval/metrics/test_author_isolation.py`: all-own passages score 1.0, mixed authors score the correct fraction, empty retrieval handled. Runner tests confirm salon mode applies the full metric set only to the own author's round 1 turn.
+- **Report:** narrative eval report covering agent parity and salon checks, using the existing template.
+- **Check In:** Product Owner reviews parity results before agents replace the chain.
+
+- **README:** salon CLI section (command, flags table, example question), salon row in Example Usage, UI salon mode, `src/agents/` and `src/salon/` in project structure, and the pipeline below in Architecture Overview:
+```
+SALON PIPELINE
+──────────────────────────────────────────────────────────────
+question → round 1..N: [philosopher_agent(a) for a in authors]
+  (each agent sees prior turns) → SalonTranscript → UI / Markdown
+```
 - **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure.
 
 ---
-
-## Verification (end-to-end)
-1. `uv run pytest` all unit + integration tests pass (external excluded)
-2. `uv run mypy src scripts` type checker clean
-3. `uv run python scripts/ingest.py --author voltaire` scrape + embed Voltaire
-4. `uv run python scripts/chat.py --show-chunks` → ask "Que pensez-vous de la tolérance?" → Voltaire-style French response with page-specific citations
-5. `uv run python scripts/chat.py` → ask "What do you think about tolerance?" → English response with language detection
-6. `uv run python scripts/run_eval.py --author voltaire --language fr` → eval report for Voltaire (after Step 13F)
-   - Review scores, identify metrics < 0.8
-   - Implement improvements (Step 13G)
-   - Re-run eval to verify improvements
-7. `uv run python scripts/ingest.py --author gouges` scrape + embed Gouges
-8. `uv run python scripts/chat.py --author gouges` → ask about rights → Gouges-style response
-9. `uv run python scripts/run_eval.py --author gouges --language fr` → eval report for Gouges (after Step 14B)
-   - Compare with Voltaire scores
-   - Identify philosopher-specific vs. system-wide issues
-   - Implement improvements, re-run both evals
-10. `uv run python scripts/debate.py --authors voltaire gouges` → ask about rights → two distinct grounded responses (after Step 15)
-11. `uv run python scripts/run_eval.py --author voltaire --language fr --llm-judge` → eval report with LLM-as-judge metrics (after Step 16)
-12. `uv run streamlit run chat_ui.py` → manual browser verification
-13. Set `CHROMA_MODE=server`, run `chroma run`, verify chat works over HTTP
 
 ## Project structure
 ```
 luminary/
 ├── src/
-│   ├── schemas.py
+│   ├── schemas/
 │   ├── configs/
 │   ├── document_loaders/
 │   ├── utils/
@@ -584,6 +528,7 @@ luminary/
 │   ├── prompts/
 │   ├── chains/
 │   ├── agents/
+│   ├── salon/
 │   ├── i18n/
 │   └── eval/
 │       └── metrics/
