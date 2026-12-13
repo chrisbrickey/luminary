@@ -14,7 +14,7 @@ from src.configs.loader_configs import INGEST_CONFIGS
 from src.configs.vectorstore_config import COLLECTION_NAME
 from src.utils.chunker import chunk_documents
 from src.utils.cli_helpers import check_ollama_or_exit, exit_on_error, resolve_authors, validate_author
-from src.utils.corpus_manifest import CorpusMismatchError, load_manifest, verify_document
+from src.utils.corpus_manifest import CorpusMismatchError, compute_corpus_version, load_manifest, verify_document
 from src.utils.io import load_documents_from_disk
 from src.utils.logging import setup_cli_logging
 from src.vectorstores.chroma import embed_and_store
@@ -52,7 +52,8 @@ def embed_author(
     logger.info(f"  Input: {document_path}")
 
     # Refuse drifted pages before any loading or embedding
-    verify_document(load_manifest(manifest_path), input_base_path, config.document_id)
+    manifest = load_manifest(manifest_path)
+    verify_document(manifest, input_base_path, config.document_id)
     logger.info("✓ Corpus matches manifest")
 
     # Load documents from disk
@@ -70,7 +71,8 @@ def embed_author(
     logger.info(f"  (This may take a few minutes)")
     embed_and_store(
         chunks=chunks,
-        collection_name=COLLECTION_NAME
+        collection_name=COLLECTION_NAME,
+        corpus_version=compute_corpus_version(manifest),
     )
     logger.info(f"✓ Stored {len(chunks)} chunks in ChromaDB")
 

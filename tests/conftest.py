@@ -231,6 +231,49 @@ def test_db_path(tmp_path: Path, monkeypatch) -> Path:
 
 
 @pytest.fixture
+def stamp_db_path(test_db_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Temporary ChromaDB path that corpus_stamp also resolves at call time."""
+    monkeypatch.setattr("src.vectorstores.corpus_stamp.VECTOR_DB_PATH", test_db_path)
+    return test_db_path
+
+
+@pytest.fixture
+def sample_index_chunks(make_test_document: Callable[..., Document]) -> list[Document]:
+    """Two small chunks to build a throwaway index from."""
+    return [
+        make_test_document("sample-text one", chunk_id="chunk_001", chunk_index=0),
+        make_test_document("sample-text two", chunk_id="chunk_002", chunk_index=1),
+    ]
+
+
+@pytest.fixture
+def read_collection_metadata() -> Callable[..., dict[str, Any]]:
+    """Read a collection's raw metadata straight from Chroma on disk."""
+    import chromadb
+
+    def _read(db_path: Path, collection_name: str | None = None) -> dict[str, Any]:
+        from src.configs.vectorstore_config import COLLECTION_NAME
+
+        client = chromadb.PersistentClient(path=str(db_path))
+        return dict(client.get_collection(collection_name or COLLECTION_NAME).metadata or {})
+
+    return _read
+
+
+@pytest.fixture
+def write_test_manifest() -> Callable[[Path, str], str]:
+    """Write a one-page manifest to a path and return its corpus version."""
+    from src.utils.corpus_manifest import CorpusManifest, compute_corpus_version, write_manifest
+
+    def _write(manifest_path: Path, page_digest: str = "aa") -> str:
+        manifest = CorpusManifest(documents={"test-doc-001": {"page_01.json": page_digest}})
+        write_manifest(manifest, manifest_path)
+        return compute_corpus_version(manifest)
+
+    return _write
+
+
+@pytest.fixture
 def setup_test_db(test_db_path: Path, fake_embeddings: FakeEmbeddings) -> tuple[Path, FakeEmbeddings]:
     """Provide empty ChromaDB path with FakeEmbeddings for integration tests.
 

@@ -26,11 +26,13 @@ from src.utils.ollama_health import capture_ollama_state
 import src.eval.metrics  # noqa: F401
 
 
-def get_system_snapshot(manifest_path: Path = CORPUS_MANIFEST_PATH) -> SystemSnapshot:
+def get_system_snapshot(
+    manifest_path: Path = CORPUS_MANIFEST_PATH, corpus_version: str | None = None
+) -> SystemSnapshot:
     """Capture system snapshot for reproducibility.
 
     If git is unavailable or not in a repo, commit will be "unknown".
-    corpus_version is None when the corpus manifest is absent.
+    An explicit corpus_version wins; otherwise it comes from the manifest, or None if absent.
     This method is intentionally public for testing and extensibility.
     """
     try:
@@ -42,10 +44,11 @@ def get_system_snapshot(manifest_path: Path = CORPUS_MANIFEST_PATH) -> SystemSna
     except (subprocess.CalledProcessError, FileNotFoundError):
         commit = "unknown"
 
-    try:
-        corpus_version: str | None = compute_corpus_version(load_manifest(manifest_path))
-    except FileNotFoundError:
-        corpus_version = None
+    if corpus_version is None:
+        try:
+            corpus_version = compute_corpus_version(load_manifest(manifest_path))
+        except FileNotFoundError:
+            corpus_version = None
 
     ollama_state = capture_ollama_state()
     return SystemSnapshot(
@@ -250,6 +253,7 @@ def run_eval(
     golden_dataset: GoldenDataset,
     author_chains: dict[str, Runnable[str, ChatResponse]],
     override_thresholds: dict[str, float] | None = None,
+    corpus_version: str | None = None,
 ) -> EvalRun:
     """Run evaluation harness on multiple author-specific chains using a golden dataset.
 
@@ -336,7 +340,7 @@ def run_eval(
     return EvalRun(
         golden_dataset=golden_dataset,
         run_timestamp=datetime.now(timezone.utc).isoformat(),
-        system_snapshot=get_system_snapshot(),
+        system_snapshot=get_system_snapshot(corpus_version=corpus_version),
         effective_thresholds=effective_thresholds,
         example_results=example_results,
         aggregate_scores=average_scores,

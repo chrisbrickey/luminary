@@ -56,6 +56,7 @@ MULTI-AGENT DEBATE (under development)
 The raw pages in `corpus/raw/` are tracked in git and pinned by `corpus/manifest.json`, which lists a sha256 hash for every page.
 - The embed phase verifies each document against the manifest and fails on any drift, naming the document and page.
 - Scraping never changes the manifest unless you pass `--refresh-manifest` to `scripts/scrape_wikisource.py`. Review the resulting diff and commit it.
+- The embed phase stamps the index with the corpus version. The eval refuses an index with a different or missing stamp. Address this by re-embedding the corpus: run `uv run python scripts/embed_and_store.py`.
 - Eval artifacts record a `corpus_version` (a 12 character digest of the manifest) so results can be tied to the exact corpus.
 
 
