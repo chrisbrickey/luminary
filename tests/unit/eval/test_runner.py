@@ -954,3 +954,37 @@ class TestGetSystemSnapshotCorpusVersion:
         snapshot = get_system_snapshot(manifest_path=tmp_path / "absent.json")
 
         assert snapshot.corpus_version is None
+
+
+STAMPED_VERSION = "abcdefabcdef"
+
+
+class TestExplicitCorpusVersion:
+    def test_explicit_version_wins_over_manifest(self, tmp_path: Path, no_ollama: Any) -> None:
+        manifest_path = tmp_path / "manifest.json"
+        write_manifest(MANIFEST_A, manifest_path)
+
+        snapshot = get_system_snapshot(manifest_path=manifest_path, corpus_version=STAMPED_VERSION)
+
+        assert snapshot.corpus_version == STAMPED_VERSION
+
+    def test_explicit_version_is_used_even_when_manifest_is_missing(
+        self, tmp_path: Path, no_ollama: Any
+    ) -> None:
+        snapshot = get_system_snapshot(manifest_path=tmp_path / "absent.json", corpus_version=STAMPED_VERSION)
+
+        assert snapshot.corpus_version == STAMPED_VERSION
+
+    @patch("src.eval.runner.METRIC_REGISTRY")
+    def test_run_eval_records_the_passed_version(self, mock_registry: Mock, no_ollama: Any) -> None:
+        from src.eval.runner import run_eval
+
+        mock_registry.__iter__ = Mock(side_effect=lambda: iter([]))
+        example = GoldenExample(**_golden_example_kwargs())
+        dataset = GoldenDataset(**_golden_dataset_kwargs(authors=[TEST_AUTHOR_1], examples=[example]))
+        mock_chain = Mock(spec=Runnable)
+        mock_chain.invoke.return_value = ChatResponse(**_chat_response_kwargs())
+
+        result = run_eval(dataset, {TEST_AUTHOR_1: mock_chain}, corpus_version=STAMPED_VERSION)
+
+        assert result.system_snapshot.corpus_version == STAMPED_VERSION

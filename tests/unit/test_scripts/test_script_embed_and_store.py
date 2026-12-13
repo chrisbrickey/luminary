@@ -10,7 +10,13 @@ from langchain_core.documents import Document
 from src.configs.common import RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
 from src.configs.vectorstore_config import COLLECTION_NAME
-from src.utils.corpus_manifest import build_manifest, write_manifest
+from src.utils.corpus_manifest import (
+    CorpusMismatchError,
+    build_manifest,
+    compute_corpus_version,
+    load_manifest,
+    write_manifest,
+)
 
 # Test constants
 TEST_AUTHOR = "voltaire"
@@ -479,5 +485,48 @@ class TestEmbedAuthor:
             embed_author(
                 TEST_AUTHOR, str(pinned_corpus.raw_path), MagicMock(), manifest_path=pinned_corpus.manifest_path
             )
+
+        mock_embed.assert_not_called()
+
+
+class TestEmbedAuthorStampsCorpusVersion:
+    """embed_author() hands the manifest's corpus version to the embed step."""
+
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.chunk_documents")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_embed_receives_the_manifest_version(
+        self,
+        mock_load: MagicMock,
+        mock_chunk: MagicMock,
+        mock_embed: MagicMock,
+        sample_documents: list[Document],
+        sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
+    ) -> None:
+        mock_load.return_value = sample_documents
+        mock_chunk.return_value = sample_chunks
+
+        from scripts.embed_and_store import embed_author
+        embed_author(TEST_AUTHOR, str(pinned_corpus.raw_path), MagicMock(), manifest_path=pinned_corpus.manifest_path)
+
+        expected = compute_corpus_version(load_manifest(pinned_corpus.manifest_path))
+        assert mock_embed.call_args.kwargs["corpus_version"] == expected
+
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.chunk_documents")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_drifted_corpus_embeds_and_stamps_nothing(
+        self,
+        mock_load: MagicMock,
+        mock_chunk: MagicMock,
+        mock_embed: MagicMock,
+        pinned_corpus: PinnedCorpus,
+    ) -> None:
+        _drift(pinned_corpus)
+
+        from scripts.embed_and_store import embed_author
+        with pytest.raises(CorpusMismatchError):
+            embed_author(TEST_AUTHOR, str(pinned_corpus.raw_path), MagicMock(), manifest_path=pinned_corpus.manifest_path)
 
         mock_embed.assert_not_called()

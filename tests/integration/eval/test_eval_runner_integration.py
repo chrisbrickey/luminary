@@ -13,7 +13,7 @@ including CLI workflows, file operations, and error handling.
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from unittest.mock import Mock, patch
 
 import pytest
@@ -24,8 +24,9 @@ from src.configs.common import ENGLISH_ISO_CODE, FRENCH_ISO_CODE
 from src.eval.metrics.base import METRIC_REGISTRY, is_metric_applicable
 from src.eval.runner import get_system_snapshot, run_eval
 from src.schemas.chat import ChatResponse
+from src.vectorstores.chroma import embed_and_store
 from src.schemas.eval import EvalRun, GoldenDataset, GoldenExample, SystemSnapshot
-from tests.conftest import FakeChatModel
+from tests.conftest import FakeChatModel, FakeEmbeddings
 
 
 # -- Test constants ---
@@ -47,6 +48,10 @@ CHUNK_001 = "chunk_001"
 CHUNK_002 = "chunk_002"
 CHUNK_003 = "chunk_003"
 CHUNK_004 = "chunk_004"
+
+# Corpus versions
+INDEX_CORPUS_VERSION = "abcabcabcabc"
+OTHER_CORPUS_VERSION = "defdefdefdef"
 
 # Dataset metadata
 DATASET_SCOPE = "persona"
@@ -669,7 +674,15 @@ class TestCLIIntegration:
     - Integration with real eval runner and real metrics
     - Terminal output and error handling
     - Mock chain/LLM to avoid network calls
+
+    The index/corpus check is stubbed to pass here; it is covered by
+    TestCLIIndexCorpusCheck below.
     """
+
+    @pytest.fixture(autouse=True)
+    def _index_matches_corpus(self) -> Any:
+        with patch("scripts.run_eval.verify_index_corpus_version", return_value=INDEX_CORPUS_VERSION):
+            yield
 
     def test_cli_auto_discovery_workflow(
         self,
@@ -1577,3 +1590,105 @@ class TestCLIIntegration:
         for threshold in saved_run.effective_thresholds.values():
             assert threshold == one_threshold
 
+
+
+class TestCLIIndexCorpusCheck:
+    """The CLI refuses to score an index built from a different corpus (real tmp Chroma)."""
+
+    @pytest.fixture
+    def cli_env(
+        self,
+        tmp_path: Path,
+        stamp_db_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        write_test_manifest: Callable[[Path, str], str],
+    ) -> dict[str, Any]:
+        golden_dir = tmp_path / "golden"
+        golden_dir.mkdir()
+        golden_path = _create_golden_dataset_file(directory=golden_dir, num_examples=1)
+        (tmp_path / "corpus").mkdir()
+        manifest_version = write_test_manifest(tmp_path / "corpus" / "manifest.json", "aa")
+        # The default manifest path is relative to the working directory
+        monkeypatch.chdir(tmp_path)
+        return {
+            "argv": ["run_eval.py", "--golden-path", str(golden_path), "--output-path", str(tmp_path / "runs")],
+            "output_dir": tmp_path / "runs",
+            "manifest_version": manifest_version,
+        }
+
+    def _build_index(self, chunks: list[Any], version: str | None) -> None:
+        embed_and_store(chunks=chunks, embeddings=FakeEmbeddings(), corpus_version=version)
+
+    def _run_cli(self, argv: list[str], chain: Mock) -> Mock:
+        with patch("sys.argv", argv), \
+             patch("scripts.run_eval.build_chain", return_value=chain) as build, \
+             patch("scripts.run_eval.check_ollama_or_exit"):
+            from scripts.run_eval import main
+            main()
+        return build
+
+    def test_matching_index_produces_artifact_carrying_the_index_version(
+        self, cli_env: dict[str, Any], sample_index_chunks: list[Any]
+    ) -> None:
+        self._build_index(sample_index_chunks, cli_env["manifest_version"])
+        chain = Mock(spec=Runnable)
+        chain.invoke.return_value = ChatResponse(**_chat_response_kwargs(retrieved_passage_ids=[CHUNK_001]))
+
+        self._run_cli(cli_env["argv"], chain)
+
+        artifacts = list(cli_env["output_dir"].glob("*.json"))
+        assert len(artifacts) == 1
+        saved = EvalRun.model_validate_json(artifacts[0].read_text())
+        assert saved.system_snapshot.corpus_version == cli_env["manifest_version"]
+
+    @pytest.mark.parametrize("index_version", [OTHER_CORPUS_VERSION, None])
+    def test_mismatched_or_unstamped_index_exits_before_scoring(
+        self,
+        cli_env: dict[str, Any],
+        sample_index_chunks: list[Any],
+        index_version: str | None,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self._build_index(sample_index_chunks, index_version)
+        chain = Mock(spec=Runnable)
+
+        with pytest.raises(SystemExit) as exc_info:
+            self._run_cli(cli_env["argv"], chain)
+
+        assert exc_info.value.code == 1
+        err = capsys.readouterr().err
+        assert "embed_and_store.py" in err
+        if index_version is None:
+            assert "predates corpus versioning" in err
+        else:
+            assert index_version in err
+            assert cli_env["manifest_version"] in err
+        chain.invoke.assert_not_called()
+        assert not list(cli_env["output_dir"].glob("*.json"))
+
+    def test_mismatch_does_not_even_build_chains(
+        self, cli_env: dict[str, Any], sample_index_chunks: list[Any]
+    ) -> None:
+        self._build_index(sample_index_chunks, OTHER_CORPUS_VERSION)
+        chain = Mock(spec=Runnable)
+
+        with patch("sys.argv", cli_env["argv"]), \
+             patch("scripts.run_eval.build_chain", return_value=chain) as build, \
+             patch("scripts.run_eval.check_ollama_or_exit"), \
+             pytest.raises(SystemExit):
+            from scripts.run_eval import main
+            main()
+
+        build.assert_not_called()
+
+    def test_missing_index_exits_telling_user_to_embed(
+        self, cli_env: dict[str, Any], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        chain = Mock(spec=Runnable)
+
+        with pytest.raises(SystemExit) as exc_info:
+            self._run_cli(cli_env["argv"], chain)
+
+        assert exc_info.value.code == 1
+        assert "embed_and_store.py" in capsys.readouterr().err
+        chain.invoke.assert_not_called()

@@ -37,6 +37,7 @@ from src.eval.utils import discover_latest_golden_dataset, load_golden_dataset, 
 from src.schemas.eval import EvalRun, GoldenDataset
 from src.utils.cli_helpers import check_ollama_or_exit
 from src.utils.logging import setup_cli_logging
+from src.vectorstores.corpus_stamp import IndexCorpusMismatchError, verify_index_corpus_version
 
 def _parser_epilogue() -> str:
     epilogue = """
@@ -295,6 +296,14 @@ def main() -> None:
         print(f"  - Or specify explicit path: --golden-path /path/to/dataset.json\n", file=sys.stderr)
         sys.exit(1)
 
+    # Refuse an index built from a different corpus before any chain is built
+    try:
+        corpus_version = verify_index_corpus_version()
+    except IndexCorpusMismatchError as e:
+        logger.error(f"Index does not match corpus: {e}")
+        print(f"\n❌ ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+
     # Build chains for each author
     try:
         logger.info("Building chains for authors...")
@@ -325,6 +334,7 @@ def main() -> None:
             golden_dataset=golden_dataset,
             author_chains=chains,
             override_thresholds=override_thresholds,
+            corpus_version=corpus_version,
         )
         logger.info(f"✓ Evaluation complete")
         logger.info(f"  - Overall pass rate: {eval_run.overall_pass_rate:.1%}")

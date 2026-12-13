@@ -27,7 +27,7 @@
 **Eval Artifacts:**
 - Eval runs are saved to `evals/runs/` (gitignored) as timestamped JSON files with filename format: `{YYYY-MM-DD}T{HH-MM-SS}.json`.
 - Contains all example results, aggregate scores, and system snapshot metadata for traceability
-- The system snapshot includes a `corpus_version` (digest of `corpus/manifest.json`) that changes when the corpus changes. See "Pinned corpus" in `docs/ingestion-pipeline-details.md`.
+- The system snapshot includes a `corpus_version` (digest of `corpus/manifest.json`) read from the index stamp, and the eval refuses an index stamped with a different version. See "Pinned corpus" in `docs/ingestion-pipeline-details.md`.
 
 **Narrative Evaluation Reports:**
 - CLI tooling pre-populates markdown files (stored at `docs/eval_reports/`) engineers can use to document analysis of eval runs and related improvements.
@@ -202,6 +202,22 @@ Recommendations:
 - Review metric requirements above\n"
 - Check ChatResponse schema for correct field names\n"
 - Ensure golden dataset has appropriate test data\n"
+
+### The eval refuses the index (corpus version mismatch)
+
+The eval compares the version stamped on the index with the version computed from `corpus/manifest.json`.
+It stops before scoring if they differ, if the index has no stamp (built before corpus versioning), or if there is no index.
+The error names both versions. The fix is almost always `uv run python scripts/embed_and_store.py`, which rebuilds the index from the pinned corpus and re-stamps it.
+
+**When the corpus really does change:**
+1. Refresh the manifest with `scripts/scrape_wikisource.py --refresh-manifest`, then review and commit the diff. The `corpus_version` changes.
+2. Re-run `scripts/embed_and_store.py` (for all authors) so the index carries the new version.
+3. Check the golden dataset before trusting scores. Chunk ids come from position, not content, so an edited page can leave `expected_chunk_ids` pointing at different text.
+4. Compare the new run to earlier ones with the corpus change in mind. The artifact's `corpus_version` shows which runs share a corpus.
+
+**There is no override flag.** Scoring a mismatched index would attribute results to the wrong corpus. The `--threshold` flag is unrelated; it only changes pass marks.
+
+**For an experiment on the same corpus** (for example a different embedding model), build a separate index and point both scripts at it with the `CHROMA_DB_PATH` environment variable. The new index gets its own stamp, so nothing is bypassed.
 
 ### Issues during golden dataset generation
 
