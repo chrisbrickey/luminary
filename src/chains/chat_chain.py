@@ -22,15 +22,12 @@ from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_core.vectorstores import VectorStoreRetriever
-from langchain_ollama import ChatOllama
 
 from src.configs.authors import AUTHOR_CONFIGS, DEFAULT_AUTHOR
 from src.configs.common import (
-    DEFAULT_CHAT_MODEL,
-    DEFAULT_LLM_SEED,
     DEFAULT_RESPONSE_LANGUAGE,
-    DEFAULT_TEMPERATURE,
 )
+from src.configs.provider_config import build_llm_from_env
 from src.schemas import ChatResponse, SourceReference
 from src.vectorstores.retriever import build_retriever
 
@@ -49,7 +46,7 @@ def build_chain(
     Args:
         author: Author key for filtering and prompt selection (default: DEFAULT_AUTHOR)
         retriever: LangChain retriever (default: builds from author)
-        llm: Language model (default: ChatOllama with DEFAULT_CHAT_MODEL)
+        llm: Language model (default: build_llm_from_env())
 
     Returns:
         Runnable that takes string from user input and returns a ChatResponse (via invoke method)
@@ -70,11 +67,7 @@ def build_chain(
 
     # Assign default LLM if not provided
     if llm is None:
-        llm = ChatOllama(
-            model=DEFAULT_CHAT_MODEL,
-            temperature=DEFAULT_TEMPERATURE,
-            seed=DEFAULT_LLM_SEED,
-        )
+        llm = build_llm_from_env()
 
     def _run(user_input: str, language: str) -> ChatResponse:
         """Internal function that executes the RAG pipeline.

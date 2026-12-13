@@ -5,22 +5,29 @@ grounded exclusively in their historical texts with sources cited. Available in 
 
 ![Luminary web UI](docs/images/web-ui-compressed.jpg)
 
-## Interfaces
-
-Luminary provides two interfaces for interacting with the philosophes. Both interfaces support the same core features and personas.
-
-- **Web UI**: Browser-based chat interface with message history, sidebar controls, and source citations
-- **CLI**: Command-line interactive chat (including injected sources cited) with optional debug output and chunk inspection
-
 ## Key Features
 
 - **Evaluation harness:** Bespoke, automated evaluation harness to drive response quality and prevent regressions.
 - **Grounded citations:** All responses include source references with page numbers injected into the text. Additionally, a footer summarizes sources retrieved in a human-readable list.
-- **Local-first execution:** Runs entirely locally with Ollama. No external API calls. No data sharing. No usage costs.
+- **Local-first execution:** Optimized to run entirely locally with Ollama. By default: No external API calls. No data sharing. No usage costs.
+- **Multilingual chat:** Automatically detects the user's language, localizes UI content, and directs LLM to respond in the same language.
 - **Semantic search over historical corpus:** Uses vector similarity to find relevant passages across all texts, not just keyword matching.
 - **Transparent retrieval:** Optional debug mode shows exact text chunks and similarity scores used for each response.
-- **Multilingual chat:** Automatically detects the user's language and directs LLM to respond in the same language. 
-- **Localized interfaces:** Chat interface formatting (labels, buttons, loading messages) available in multiple languages and adapts to the detected language of the user.
+
+### Example Questions
+Ask Voltaire anything grounded in their writings. Here are some questions to get you started:
+
+| English | Français |
+| --- | --- |
+| In your view, what is the nature of tolerance, and why is it essential for human society? | Selon vous, quelle est la nature de la tolérance, et pourquoi est‑elle essentielle à la vie en société ? |
+| How do you reconcile the pursuit of personal happiness with the moral duty to others? | Comment conciliez‑vous la recherche du bonheur personnel avec le devoir moral que nous avons envers autrui ? |
+| What is the proper role of the philosopher in challenging injustice? | Quel est, selon vous, le rôle propre du philosophe lorsqu'il s'agit de dénoncer et de combattre l'injustice ? |
+
+### Interfaces
+Luminary provides two interfaces for interacting with enlightenment personas. They both launch interactive chat sessions where you can ask questions and receive grounded responses from the selected writer.
+
+- **Web UI**: Browser-based chat interface with message history, sidebar controls, and source citations
+- **CLI**: Command-line interactive chat (including injected sources cited) with optional debug output and chunk inspection
 
 ## Architecture
 
@@ -41,8 +48,7 @@ Luminary provides two interfaces for interacting with the philosophes. Both inte
 
 ### Pipelines
 
-Luminary will be organized into four pipelines. The ingestion and query pipelines are complete. 
-Evaluation harness and multi-agent debate are under development.
+Luminary is organized into four pipelines. Three are complete. Multi-agent debate pipeline is under development.
 
 ```
 I. INGESTION PIPELINE
@@ -57,171 +63,8 @@ III. EVALUATION PIPELINE
 ──────────────────────────────────────────────────────────────
 load golden dataset -> invoke chat chain → apply all metrics → aggregate scores → persist eval run artifact
 ```
+
 _See `docs/ingestion-pipeline-details.md` for greater detail._
-
-
-## Setup
-
-### 1. Clone the repo
-
-```
-git clone <repo-url>
-cd luminary
-```
-
-### 2. Install dependencies
-
-```
-# Install core dependencies (CLI scripts)
-uv sync
-
-# Install with web UI support (adds Streamlit)
-uv sync --extra ui
-```
-
-### 3. Set up Ollama
-
-Ollama runs the LLMs locally. It must be installed and running before you start the app.
-
-```
-brew install ollama
-ollama pull mistral
-ollama pull bge-m3
-ollama serve
-```
-
-Verify it's running at http://localhost:11434 or with:
-
-```
-ollama list
-```
-
-To restart ollama:
-```
-pkill ollama && open -a Ollama
-```
-
-### 4. Run the ingestion pipeline
-Ingestion is automated with scripts. Ingestion components are designed to be idempotent so re-running scripts will update existing data rather than creating duplicates.
-
-The unified `ingest.py` script runs the entire ingestion pipeline:
-- **Scrape phase:** Fetches source data from online sources, parses HTML, and saves documents as JSON files to target (at `corpus/raw/<document_id>/`, tracked in git)
-- **Embed phase:** Loads documents from storage, splits them into overlapping chunks with added metadata, embeds the chunks, and stores in a vector database (at `data/chroma_db/` in local env)
-_If you only need to run a portion of the pipeline, see `docs/ingestion-pipeline-details.md`._
-
-```
-# run everything - all parts of ingestion pipeline for all sources and all authors
-uv run python scripts/ingest.py
-
-# run all parts of ingestion pipeline for only one author
-uv run python scripts/ingest.py --author voltaire
-```
-
-**Optional flags:**
-
-| Flag                                                                                                           | Description | Default              |
-|-----------------|-------------|----------------------|
-| `--author` | Author key to process. | all authors included |
-| `--raw-data-path` | Base directory for scraped documents | `corpus/raw`         |
-| `--skip-scrape` | Skip scraping phase and use existing scraped documents | false                |
-| `--skip-embed` | Skip embedding phase (only scrape documents)  | false                |
-| `--verbose` | Debugging with verbose logging | false                |
-
-
-## Usage: Debate with Enlightenment Philosophes
-Luminary provides two interfaces for interacting with enlightenment personas. 
-They both launch interactive chat sessions where you can ask questions and receive grounded responses from the selected writer.
-
-### Example Questions
-Ask Voltaire anything grounded in their writings. Here are some questions to get you started:
-
-| English | Français |
-| --- | --- |
-| In your view, what is the nature of tolerance, and why is it essential for human society? | Selon vous, quelle est la nature de la tolérance, et pourquoi est‑elle essentielle à la vie en société ? |
-| How do you reconcile the pursuit of personal happiness with the moral duty to others? | Comment conciliez‑vous la recherche du bonheur personnel avec le devoir moral que nous avons envers autrui ? |
-| What is the proper role of the philosopher in challenging injustice? | Quel est, selon vous, le rôle propre du philosophe lorsqu'il s'agit de dénoncer et de combattre l'injustice ? |
-
-
-### Prerequisites
-- Ollama must be running.
-- Both models must be pulled: bge-m3 (multilingual embedding model for queries), mistral (for LLM responses).
-- Vector database (chromaDB) must be populated by the ingestion script.
-
-### Chat via CLI
-
-```
-# chat with default author (Voltaire as of 2026)
-uv run python scripts/chat.py
-
-# specify the author
-uv run python scripts/chat.py --author voltaire
-```
-
-To exit: Type `quit` or press Ctrl+C.
-
-**Optional flags:**
-
-| Flag | Description | Default |
-|------|-------------|---------|
-| `--author` | Author to query (e.g., `voltaire`) | `voltaire` |
-| `--show-chunks` | Display retrieved chunks with IDs and contexts | `False` |
-| `--verbose` | Enable verbose logging | `False` |
-
-### Chat via UI
-
-1. Ensure Streamlit is installed. It is an optional requirement that is not included in `uv sync`.
-
-```
-uv sync --extra ui
-```
-
-2. Launch the web interface for a more visual chat experience.
-
-```
-uv run streamlit run chat_ui.py
-```
-
-3. Open `http://localhost:8501` in your browser if it does not automatically open.
-Use the sidebar to change the author persona or clear the conversation. 
-_Changes of author will automatically rebuild the chat chain and clear message history._
-
-## Development
-
-### Run the test suite
-```
-# Run all tests except those tagged as 'external'. This includes unit tests, integration tests, and linting checks.
-uv run pytest
-
-# Run all tests including those tagged as 'external', which make network calls to confirm API contracts.
-uv run pytest -m external
-```
-
-**Automatically clean up unused variables and imports**
-```
-uv run autoflake --in-place --recursive --remove-all-unused-imports --remove-unused-variables --ignore-init-module-imports src scripts tests
-```
-
-### Run the evaluation harness
-
-See `src/eval/README.md` for detailed instructions and troubleshooting tips.
-
-```
-# Auto-discover latest golden dataset for default author
-uv run python scripts/run_eval.py
-
-# Specify dataset explicitly (for reproducibility)
-uv run python scripts/run_eval.py --golden-path path/to/golden/dataset
-```
-
-Optional flags:
-
-| Flag          | Description                          | Default                                             |
-|---------------|--------------------------------------|-----------------------------------------------------|
-| --golden-path | Path to golden dataset JSON file     | Auto-discovery of latest dataset for default author |
-| --output-path | Output directory for eval artifacts  | `evals/runs`                                        |
-| --threshold   | Override threshold for ALL metrics (0.0-1.0) | Uses default_threshold from each metric |
-| --verbose     | Enable debug logging                 | False                                               |
-
 
 ### Project Structure
 
@@ -239,8 +82,7 @@ luminary/
 ├── data/                    (derived, gitignored)
 │   └── chroma_db/           # ChromaDB vector database
 │
-├── docs/
-│   └── eval_reports/        # narrative reports that document improvements per eval run
+├── docs/                    # specs and narrative reports that document improvements per eval run
 │ 
 ├── evals/                   (gitignored)
 │   ├── golden/              # versioned golden datasets for the evaluation harness
@@ -261,8 +103,9 @@ luminary/
 │
 ├── scripts/                 # CLI entrypoints for ingestion, chat, eval, etc.
 │
-└── tests/
-    ├── unit/                # fast offline tests; all external boundaries mocked
-    └── integration/         # tests across modules and services*
+└── tests/*
 ```
 _*Tests that make http or grpc calls to confirm API contracts are tagged with 'external' annotation._
+
+## Development
+See `DEVELOPMENT.md` for details and guidance, including local setup.

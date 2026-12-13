@@ -206,8 +206,8 @@ class SystemSnapshot(BaseModel):
     """
 
     commit: str | None = Field(default=None, title="Commit", description="Git commit hash (short form) at run time")
-    chat_model: str | None = Field(default=None, title="Chat Model", description="Name of the chat model used")
-    embedding_model: str | None = Field(default=None, title="Embedding Model", description="Name of the embedding model used")
+    chat_model: str | None = Field(default=None, title="Chat Model", description="Chat provider and model used, as provider/model")
+    embedding_model: str | None = Field(default=None, title="Embedding Model", description="Embedding provider and model used, as provider/model")
     retrieval_chunk_count: str | None = Field(default=None, title="Retrieval Chunk Count (k)", description="Number of chunks retrieved per query")
     retrieval_chunk_size: str | None = Field(default=None, title="Retrieval Chunk Size", description="Maximum chunk size in characters")
     ollama_pid: str | None = Field(default=None, title="Ollama PID", description="Process ID of the Ollama server listening on the default port at run time")

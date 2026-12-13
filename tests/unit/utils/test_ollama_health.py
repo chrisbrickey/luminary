@@ -2,8 +2,10 @@
 
 import json
 import subprocess
+import urllib.request
+from email.message import Message
 from unittest.mock import MagicMock, patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -18,6 +20,10 @@ SAMPLE_PID = "4242"
 SAMPLE_ETIME = "01:00:00"
 SAMPLE_UPTIME_SECONDS = "3600"
 SAMPLE_VERSION = "0.1.42"
+DEFAULT_TAGS_URL = "http://localhost:11434/api/tags"
+CUSTOM_HOST = "http://example.com:1234"
+CUSTOM_TAGS_URL = f"{CUSTOM_HOST}/api/tags"
+TEST_KEY = "test-key"
 SAMPLE_LOADED_MODELS_PAYLOAD: dict[str, list[dict[str, str]]] = {
     "models": [{"name": "sample-model", "expires_at": "2030-01-01T00:00:00Z"}]
 }
@@ -44,6 +50,19 @@ def _http_response(payload: object) -> MagicMock:
     return context
 
 
+def _sent_request(mock_urlopen: MagicMock) -> urllib.request.Request:
+    """Return the single request passed to the mocked urlopen."""
+    mock_urlopen.assert_called_once()
+    request = mock_urlopen.call_args[0][0]
+    assert isinstance(request, urllib.request.Request)
+    return request
+
+
+def _http_error(url: str, code: int) -> HTTPError:
+    """Build an HTTPError like the one urlopen raises for a non-2xx status."""
+    return HTTPError(url, code, "test-reason", Message(), None)
+
+
 class TestCheckOllamaAvailable:
     """Tests for check_ollama_available."""
 
@@ -52,7 +71,7 @@ class TestCheckOllamaAvailable:
         mock_urlopen.return_value = MagicMock()
         result = check_ollama_available()
         assert result is None
-        mock_urlopen.assert_called_once_with("http://localhost:11434/api/tags")
+        assert _sent_request(mock_urlopen).full_url == DEFAULT_TAGS_URL
 
     @patch("src.utils.ollama_health.urllib.request.urlopen")
     def test_raises_runtime_error_on_connection_refused(
@@ -73,8 +92,37 @@ class TestCheckOllamaAvailable:
     @patch("src.utils.ollama_health.urllib.request.urlopen")
     def test_uses_custom_base_url(self, mock_urlopen: MagicMock) -> None:
         mock_urlopen.return_value = MagicMock()
-        check_ollama_available(base_url="http://remote:9999")
-        mock_urlopen.assert_called_once_with("http://remote:9999/api/tags")
+        check_ollama_available(base_url=CUSTOM_HOST)
+        assert _sent_request(mock_urlopen).full_url == CUSTOM_TAGS_URL
+
+    @pytest.mark.parametrize("code", [401, 403])
+    @patch("src.utils.ollama_health.urllib.request.urlopen")
+    def test_auth_rejection_names_host_status_and_key(self, mock_urlopen: MagicMock, code: int) -> None:
+        mock_urlopen.side_effect = _http_error(CUSTOM_TAGS_URL, code)
+        with pytest.raises(RuntimeError) as excinfo:
+            check_ollama_available(base_url=CUSTOM_HOST)
+        message = str(excinfo.value)
+        assert CUSTOM_HOST in message
+        assert str(code) in message
+        assert "OLLAMA_API_KEY" in message
+        assert "ollama serve" not in message
+
+    @patch("src.utils.ollama_health.urllib.request.urlopen")
+    def test_other_http_error_names_host_and_status(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.side_effect = _http_error(CUSTOM_TAGS_URL, 500)
+        with pytest.raises(RuntimeError) as excinfo:
+            check_ollama_available(base_url=CUSTOM_HOST)
+        message = str(excinfo.value)
+        assert CUSTOM_HOST in message
+        assert "500" in message
+        assert "ollama serve" not in message
+
+    @patch("src.utils.ollama_health.urllib.request.urlopen")
+    def test_unreachable_message_names_host(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.side_effect = URLError("Name or service not known")
+        with pytest.raises(RuntimeError, match="Ollama is not running") as excinfo:
+            check_ollama_available(base_url=CUSTOM_HOST)
+        assert CUSTOM_HOST in str(excinfo.value)
 
 
 class TestCaptureOllamaState:
@@ -216,3 +264,26 @@ class TestParseEtimeToSeconds:
     )
     def test_returns_none_for_malformed_input(self, raw: str) -> None:
         assert _parse_etime_to_seconds(raw) is None
+
+
+class TestConfiguredHost:
+    """Health check follows OLLAMA_HOST and sends the bearer header only when a key is set."""
+
+    @patch("src.utils.ollama_health.urllib.request.urlopen")
+    def test_uses_ollama_host_env(self, mock_urlopen: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OLLAMA_HOST", CUSTOM_HOST)
+        check_ollama_available()
+        assert _sent_request(mock_urlopen).full_url == CUSTOM_TAGS_URL
+
+    @patch("src.utils.ollama_health.urllib.request.urlopen")
+    def test_sends_bearer_header_when_key_set(self, mock_urlopen: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OLLAMA_API_KEY", TEST_KEY)
+        check_ollama_available(base_url=CUSTOM_HOST)
+        request = _sent_request(mock_urlopen)
+        assert request.full_url == CUSTOM_TAGS_URL
+        assert request.get_header("Authorization") == f"Bearer {TEST_KEY}"
+
+    @patch("src.utils.ollama_health.urllib.request.urlopen")
+    def test_no_auth_header_without_key(self, mock_urlopen: MagicMock) -> None:
+        check_ollama_available()
+        assert _sent_request(mock_urlopen).get_header("Authorization") is None

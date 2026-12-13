@@ -6,10 +6,10 @@ from typing import Any
 from langchain_chroma import Chroma
 from langchain_core.embeddings import Embeddings
 from langchain_core.vectorstores import VectorStoreRetriever
-from langchain_ollama import OllamaEmbeddings
 
 from src.configs.common import VECTOR_DB_PATH
-from src.configs.vectorstore_config import COLLECTION_NAME, DEFAULT_EMBEDDING_MODEL, DEFAULT_K
+from src.configs.provider_config import build_embeddings_from_env
+from src.configs.vectorstore_config import COLLECTION_NAME, DEFAULT_K
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ def build_retriever(
     Args:
         collection_name: Name of the ChromaDB collection (default: COLLECTION_NAME)
         embeddings: Embeddings instance to use. If None, defaults to
-            OllamaEmbeddings(model=DEFAULT_EMBEDDING_MODEL)
+            build_embeddings_from_env()
         k: Number of documents to retrieve (default: DEFAULT_K)
         author: Optional author filter. If provided, only chunks from this
             author will be retrieved using ChromaDB metadata filtering
@@ -37,9 +37,9 @@ def build_retriever(
         - Author filtering is applied at the ChromaDB level, not post-retrieval
         - The author field in metadata must match exactly (case-sensitive)
     """
-    # Use Ollama embeddings as default if none provided
+    # Use env-configured embeddings as default if none provided
     if embeddings is None:
-        embeddings = OllamaEmbeddings(model=DEFAULT_EMBEDDING_MODEL)
+        embeddings = build_embeddings_from_env()
 
     logger.debug(
         "Opening database collection '%s' at %s (k=%d, author=%r)",
