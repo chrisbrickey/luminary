@@ -75,6 +75,25 @@ def get_fake_author_configs() -> dict[str, Any]:
 
 # --- Test fixtures ---
 
+PROVIDER_ENV_VARS = (
+    "LLM_PROVIDER",
+    "LLM_MODEL",
+    "EMBEDDING_PROVIDER",
+    "EMBEDDING_MODEL",
+    "OLLAMA_HOST",
+    "OLLAMA_API_KEY",
+)
+
+
+@pytest.fixture(autouse=True)
+def clean_provider_env(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide the developer's provider variables so tests see defaults; external tests keep them."""
+    if request.node.get_closest_marker("external") is not None:
+        return
+    for name in PROVIDER_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
 
 class FakeEmbeddings(Embeddings):
     """Fake embeddings that return constant 8-dimensional vectors.

@@ -13,7 +13,13 @@ from typing import Any
 
 from langchain_core.runnables import Runnable
 
-from src.configs.common import CORPUS_MANIFEST_PATH, DEFAULT_CHAT_MODEL, DEFAULT_EMBEDDING_MODEL
+from src.configs.common import CORPUS_MANIFEST_PATH
+from src.configs.provider_config import (
+    get_embedding_model,
+    get_embedding_provider,
+    get_llm_model,
+    get_llm_provider,
+)
 from src.configs.vectorstore_config import DEFAULT_K
 from src.eval.metrics.base import METRIC_REGISTRY, is_metric_applicable
 from src.schemas.chat import ChatResponse
@@ -53,8 +59,8 @@ def get_system_snapshot(
     ollama_state = capture_ollama_state()
     return SystemSnapshot(
         commit=commit,
-        chat_model=DEFAULT_CHAT_MODEL,
-        embedding_model=DEFAULT_EMBEDDING_MODEL,
+        chat_model=f"{get_llm_provider()}/{get_llm_model()}",
+        embedding_model=f"{get_embedding_provider()}/{get_embedding_model()}",
         retrieval_chunk_count=str(DEFAULT_K),
         retrieval_chunk_size=str(DEFAULT_CHUNK_SIZE),
         ollama_pid=ollama_state.pid,

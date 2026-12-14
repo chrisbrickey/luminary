@@ -1,5 +1,5 @@
 # Ingestion Pipeline Details
-The top-level `README.md` contains the most pertinent information for understanding and running the ingestion pipeline.
+The top-level `README.md` and `DEVELOPMENT.md` contain the most pertinent information for understanding and running the ingestion pipeline.
 This file includes supplementary information.
 
 

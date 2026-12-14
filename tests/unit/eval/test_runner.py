@@ -988,3 +988,20 @@ class TestExplicitCorpusVersion:
         result = run_eval(dataset, {TEST_AUTHOR_1: mock_chain}, corpus_version=STAMPED_VERSION)
 
         assert result.system_snapshot.corpus_version == STAMPED_VERSION
+
+
+class TestSnapshotRecordsResolvedModels:
+    def test_defaults_record_provider_and_model(self, tmp_path: Path, no_ollama: Any) -> None:
+        snapshot = get_system_snapshot(manifest_path=tmp_path / "absent.json")
+
+        assert snapshot.chat_model == "ollama/mistral"
+        assert snapshot.embedding_model == "ollama/bge-m3"
+
+    def test_overrides_are_recorded(self, tmp_path: Path, no_ollama: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("LLM_MODEL", "test-chat")
+        monkeypatch.setenv("EMBEDDING_MODEL", "test-embed")
+
+        snapshot = get_system_snapshot(manifest_path=tmp_path / "absent.json")
+
+        assert snapshot.chat_model == "ollama/test-chat"
+        assert snapshot.embedding_model == "ollama/test-embed"

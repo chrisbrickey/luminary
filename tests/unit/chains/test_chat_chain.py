@@ -8,10 +8,7 @@ from langchain_core.messages import AIMessage
 
 from src.chains.chat_chain import build_chain
 from src.configs.common import (
-    DEFAULT_CHAT_MODEL,
-    DEFAULT_LLM_SEED,
     DEFAULT_RESPONSE_LANGUAGE,
-    DEFAULT_TEMPERATURE,
     GERMAN_ISO_CODE,
 )
 from src.schemas import SourceReference
@@ -297,9 +294,9 @@ class TestBuildChain:
         """Tests for dependency injection and component integration."""
 
         @patch("src.chains.chat_chain.build_retriever")
-        @patch("src.chains.chat_chain.ChatOllama")
+        @patch("src.chains.chat_chain.build_llm_from_env")
         def test_build_chain_with_defaults_wires_components(
-            self, mock_chat_ollama: Mock, mock_build_retriever: Mock, sample_docs
+            self, mock_build_llm: Mock, mock_build_retriever: Mock, sample_docs
         ) -> None:
             """Should wire retriever, LLM, and prompt correctly when using defaults."""
             # Mock retriever
@@ -310,7 +307,7 @@ class TestBuildChain:
             # Mock LLM
             mock_llm_instance = Mock()
             mock_llm_instance.invoke.return_value = AIMessage(content=SAMPLE_RESPONSE)
-            mock_chat_ollama.return_value = mock_llm_instance
+            mock_build_llm.return_value = mock_llm_instance
 
             # Build chain with defaults
             chain = build_chain(author="voltaire")
@@ -321,11 +318,7 @@ class TestBuildChain:
             # Verify all default components (author, retriever, llm, language) were recorded or instantiated.
             call_kwargs = mock_build_retriever.call_args[1]
             assert call_kwargs["author"] == "voltaire"
-            mock_chat_ollama.assert_called_once_with(
-                model=DEFAULT_CHAT_MODEL,
-                temperature=DEFAULT_TEMPERATURE,
-                seed=DEFAULT_LLM_SEED,
-            )
+            mock_build_llm.assert_called_once_with()
             assert response.language == DEFAULT_RESPONSE_LANGUAGE
 
         def test_build_chain_accepts_custom_components(

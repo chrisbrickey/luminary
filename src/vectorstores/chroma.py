@@ -7,26 +7,26 @@ import chromadb
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from langchain_ollama import OllamaEmbeddings
 
 from src.configs.common import VECTOR_DB_PATH
-from src.configs.vectorstore_config import COLLECTION_NAME, DEFAULT_EMBEDDING_MODEL
+from src.configs.provider_config import build_embeddings_from_env
+from src.configs.vectorstore_config import COLLECTION_NAME
 
 CORPUS_VERSION_KEY = "corpus_version"
 
 
 def _get_embeddings_instance(embeddings: Embeddings | None) -> Embeddings:
-    """Get embeddings instance, using default Ollama if none provided.
+    """Get embeddings instance, using the env-configured default if none provided.
 
     Args:
-        embeddings: Optional embeddings instance. If None, creates
-            OllamaEmbeddings with DEFAULT_EMBEDDING_MODEL.
+        embeddings: Optional embeddings instance. If None, builds
+            embeddings with build_embeddings_from_env().
 
     Returns:
         Embeddings instance ready to use
     """
     if embeddings is None:
-        return OllamaEmbeddings(model=DEFAULT_EMBEDDING_MODEL)
+        return build_embeddings_from_env()
     return embeddings
 
 
@@ -73,7 +73,7 @@ def embed_and_store(
             have a 'chunk_id' in its metadata.
         collection_name: Name of the ChromaDB collection (default: COLLECTION_NAME)
         embeddings: Embeddings instance to use. If None, defaults to
-            OllamaEmbeddings(model=DEFAULT_EMBEDDING_MODEL)
+            build_embeddings_from_env()
         persist_directory: Where Chroma persists. If None, uses VECTOR_DB_PATH
             (resolved at call time).
         corpus_version: If given, recorded in the collection metadata as the
