@@ -177,8 +177,5 @@ Optional flags:
 
 ## Troubleshooting
 
-To restart Ollama (for example, to run evals from a cold state):
-```
-# assumes Ollama was started with ollama serve
-pkill ollama; sleep 2; ollama serve
-```
+### Latency
+When running the app and services on your local machine, 'low power mode' can throttle the GPU resulting in much higher latency (2-3x longer). Plug in or switch off lower power mode.
