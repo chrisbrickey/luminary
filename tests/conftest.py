@@ -1,6 +1,10 @@
 """Shared test fixtures and configuration"""
 
 import os
+
+# Keep a developer's .env out of tests; set before any import that could load dotenv.
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+
 from pathlib import Path
 from typing import Any, Callable, List
 from unittest.mock import Mock
@@ -92,6 +96,25 @@ def clean_provider_env(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
         return
     for name in PROVIDER_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def stage_entry_point(tmp_path: Path) -> Callable[[str, dict[str, str]], Path]:
+    """Copy an entry point into a temp project root holding a `.env`; return that root."""
+
+    def _stage(relative_path: str, dotenv_values: dict[str, str]) -> Path:
+        project_root = tmp_path / "project"
+        staged = project_root / relative_path
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        staged.write_text((REPO_ROOT / relative_path).read_text())
+        dotenv_text = "".join(f"{name}={value}\n" for name, value in dotenv_values.items())
+        (project_root / ".env").write_text(dotenv_text)
+        return project_root
+
+    return _stage
 
 
 

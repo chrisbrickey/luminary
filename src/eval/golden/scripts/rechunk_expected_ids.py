@@ -28,6 +28,9 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
 from langchain_ollama import ChatOllama
 
+# Load .env before src imports: VECTOR_DB_PATH reads CHROMA_DB_PATH at import time.
+load_dotenv()
+
 from src.configs.eval import DEFAULT_GOLDEN_DATASET_PATH
 from src.eval.golden.rechunk import rechunk_example, regenerate_expected_chunk_ids
 from src.eval.utils import load_golden_dataset
@@ -114,7 +117,6 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    load_dotenv()
     setup_cli_logging(verbose=args.verbose)
 
     if args.provider == "ollama":

@@ -29,7 +29,7 @@ uv sync --extra ui
 LLM provider and chat and embedding models are controlled via environment variables so they can be varied by environment.
 But you do not need to set these manually if you are running the app locally with defaults and not building upon the eval harness.
 The environment variables are listed (for convenience and tracking) in `.env.example`, which you may copy to a local `.env`.
-These variables are generally read from the shell. If they are not present in the shell, the app assigns the variables to sensible defaults.
+These variables are read from the shell first, then from a local `.env`. If neither sets a value, the app uses sensible defaults.
 
 #### Option A: Use the defaults locally
 The default configuration points to local Ollama at http://localhost:11434 and the following models for which it has been optimized: `bge-m3` for embeddings and `mistral` (which translates to `mistral:latest`) for generated responses. Ollama must be installed and the required models pulled to your local machine before you start the app.
@@ -53,13 +53,9 @@ ollama pull bge-m3
 
 #### Option B: Configure your own provider and models
 
-Copy `.env.example` to a local `.env` and update it to your specifications.
-Then export `.env` into the shell from which you run the app:
-```
-set -a; source .env; set +a
-```
+Copy `.env.example` to a local `.env` and update it to your specifications. The app loads `.env` automatically. 
 
-Alternatively, variables can also be exported directly without `.env`.
+Alternatively, you can set the environment variables in the shell. Environment variables set in the shell take precedence over values in `.env`. 
 
 An unknown provider value fails at startup with an error listing the valid values.
 
