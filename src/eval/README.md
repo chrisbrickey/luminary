@@ -36,19 +36,21 @@
 ## Run the evaluation harness
 
 **Prerequisites:**
-- Ollama running (`ollama serve`)
+- Ollama running (macOS app or `ollama serve`)
 - Corpus ingested (`uv run python scripts/ingest.py`)
 - Golden dataset created (in `evals/golden/` with naming pattern `{scope}_{authors}_v{version}_{YYYY-MM-DD}.json`)
 
 **Consider the state of the model:**
-As of June 2026, eval runs are almost entirely reproduceable despite the non-deterministic nature of the LLM due to seeding and low default temperature.
+As of December 2026, eval runs are almost entirely reproduceable despite the non-deterministic nature of the LLM due to seeding and low default temperature.
 However, greater variation is observed depending on how much the model has been exercised previously (e.g. previous eval runs). 
 So consider restarting ollama before every eval run to increase determinism between eval runs.
 
-To restart ollama:
-```
-pkill ollama && open -a Ollama
-```
+To restart ollama, use the command that matches how you run it. Both end with a fresh server and no model in memory.
+
+| How Ollama runs | Restart command | Notes |
+|---|---|---|
+| macOS app | `pkill ollama; sleep 2; open -a Ollama` | Server runs in the background |
+| Terminal (`ollama serve`) | `pkill ollama; sleep 2; ollama serve` | Server runs in the foreground and holds the terminal |
 
 
 **Run evaluation harness:**
