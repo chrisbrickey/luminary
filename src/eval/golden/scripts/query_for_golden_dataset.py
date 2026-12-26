@@ -21,6 +21,11 @@ import logging
 from langchain_chroma import Chroma
 from langchain_ollama import OllamaEmbeddings
 
+from dotenv import load_dotenv
+
+# Load .env before src imports: VECTOR_DB_PATH reads CHROMA_DB_PATH at import time.
+load_dotenv()
+
 from src.configs.common import (
     DEFAULT_EMBEDDING_MODEL,
     ENGLISH_ISO_CODE,

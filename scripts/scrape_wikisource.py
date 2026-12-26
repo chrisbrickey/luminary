@@ -8,6 +8,11 @@ import argparse
 import logging
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+# Load .env before src imports: VECTOR_DB_PATH reads CHROMA_DB_PATH at import time.
+load_dotenv()
+
 from src.configs.common import CORPUS_MANIFEST_PATH, RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
 from src.document_loaders.wikisource_loader import WikisourceLoader

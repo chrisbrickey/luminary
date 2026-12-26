@@ -30,6 +30,11 @@ import logging
 import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+# Load .env before src imports: VECTOR_DB_PATH reads CHROMA_DB_PATH at import time.
+load_dotenv()
+
 from src.chains.chat_chain import build_chain
 from src.configs.eval import DEFAULT_EVAL_ARTIFACTS_PATH, DEFAULT_GOLDEN_DATASET_PATH
 from src.eval.runner import run_eval

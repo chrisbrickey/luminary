@@ -8,6 +8,11 @@ import sys
 # Disable ChromaDB telemetry before any imports that use ChromaDB
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 
+from dotenv import load_dotenv
+
+# Load .env before src imports: VECTOR_DB_PATH reads CHROMA_DB_PATH at import time.
+load_dotenv()
+
 from src.chains.chat_chain import build_chain
 from src.configs.authors import AUTHOR_CONFIGS, DEFAULT_AUTHOR
 from src.configs.common import DEFAULT_RESPONSE_LANGUAGE

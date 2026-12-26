@@ -10,6 +10,11 @@ import logging
 import subprocess
 import sys
 
+from dotenv import load_dotenv
+
+# Load .env before src imports: VECTOR_DB_PATH reads CHROMA_DB_PATH at import time.
+load_dotenv()
+
 from src.configs.common import RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
 from src.utils.cli_helpers import check_ollama_or_exit, exit_on_error, validate_author
