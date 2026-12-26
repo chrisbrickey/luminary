@@ -7,10 +7,10 @@ This plan covers the complete system from project scaffolding through production
 
 ## Hosting target: Heroku
 
-Public hosting is tracked as stories in `BACKLOG.md`, not as steps in this plan. All design decisions should keep Heroku deployment in mind:
+Public hosting is the Mistral cutover, Heroku preparation, and deploy and domain steps of this plan. All design decisions should keep Heroku deployment in mind:
 
-1. **ChromaDB storage** Heroku has an ephemeral filesystem. Database path configured via `CHROMA_DB_PATH` env var (implemented 2026-03-19). The index ships with the build; a ChromaDB server mode is iced in the backlog.
-2. **LLM + embeddings** Heroku cannot run Ollama, so chat and embedding providers are selected by environment variable (see the backlog).
+1. **ChromaDB storage** Heroku has an ephemeral filesystem. Database path configured via `CHROMA_DB_PATH` env var (implemented 2026-03-19). The built index is committed to git (Mistral cutover step) and ships with the build (deploy and domain step); a ChromaDB server mode is iced in the backlog.
+2. **LLM + embeddings** Heroku cannot run Ollama, so chat and embedding providers are selected by environment variable. The Mistral API is the reference configuration (Mistral provider support step).
 3. **Port binding** `Procfile` binds Streamlit web UI to `$PORT`.
 
 **Design rule:** prefer injectable dependencies (LLM, embeddings, retriever) over hardcoded defaults so local and hosted implementations can be swapped via configuration without touching business logic.
@@ -29,18 +29,20 @@ Public hosting is tracked as stories in `BACKLOG.md`, not as steps in this plan.
 - **Impact:** Affects the vector store, retrieval, ingestion, chat, UI, and agent steps; see "DB path override removal (2026-03-19)" deviation notes in affected steps
 
 ## Prerequisites (manual)
-- Install Ollama: https://ollama.ai
-- Pull the LLM model: `ollama pull mistral`
-- Pull the embedding model: `ollama pull nomic-embed-text`
-- Start Ollama: `ollama serve` (scripts validate this at startup via `ollama_health.py`)
+- Until the Mistral cutover step lands, the default providers are local Ollama:
+  - Install Ollama: https://ollama.ai
+  - Pull the LLM model: `ollama pull mistral`
+  - Pull the embedding model: `ollama pull bge-m3`
+  - Start Ollama: `ollama serve` (scripts validate this at startup via `ollama_health.py`)
+- From the Mistral cutover step onward, the default is the Mistral API: set `MISTRAL_API_KEY` in `.env`. Ollama becomes an opt-in offline option.
 
 ## Test Development Workflow (applies to all sections)
 
-All test development in this plan follows this workflow:
+All test development in this plan follows this workflow. In each substep, an "Add tests" item comes before its "Implement" item and must be finished first. Items marked "no TDD" (spikes, eval runs, deploys, docs, one-line swaps) carry their reason in the plan and are exempt; any code that changes behaviour inside them still goes test first.
 
 1. **Write tests first:** Use test-first-developer agent to write tests based on specifications
-2. **Verify red:** Confirm tests fail initially
-3. **Implement:** Write production code to make tests pass (green)
+2. **Verify red:** Confirm tests fail initially, and fail because the behaviour is missing rather than because the test is broken
+3. **Implement:** Use tdd-implementer agent to write production code to make tests pass (green). Never change a test to make production code pass
 4. **Test behavior (not implementation):**
    - Assert on outcome behavior instead of implementation details (e.g. a specific method is called).
    - Only test public methods. Never test private methods. 
@@ -257,7 +259,7 @@ All test development in this plan follows this workflow:
   - Comprehensive test coverage: 21 unit tests covering all helper functions, chain wiring, error cases, and author registry; 2 integration tests covering full end-to-end pipeline with real ChromaDB and retriever
   - All tests pass; mypy type checking passes
   - **Post-implementation refactoring:**
-    - Moved `DEFAULT_AUTHOR = "voltaire"` from `chat_chain.py` to `src/configs/common.py` for consistency with Step 6 config pattern; added 2 tests; all future CLI scripts (Steps 9, 15) will import this constant for their argparse defaults
+    - Moved `DEFAULT_AUTHOR = "voltaire"` from `chat_chain.py` to `src/configs/common.py` for consistency with Step 6 config pattern; added 2 tests; all future CLI scripts will import this constant for their argparse defaults
     - **Unified API:** Merged `build_default_chain()` and `build_chat_chain()` into single `build_chain()` method. This method takes all parameters with sensible defaults, supporting both production use (`build_chain()` or `build_chain(author="gouges")`) and testing use (`build_chain(retriever=mock, llm=mock, prompt=mock)`). Eliminates API confusion and reduces code duplication. Updated all 25 test call sites. Added 1 new test for injection mode. All 154 tests pass. Single public API is clearer and more maintainable.
     - **Chunk ID isolation (2026-03-11):** Removed chunk IDs from LLM-facing context and prompt instructions. Chunk IDs are internal metadata for debugging (visible only with `--show-chunks` flag) and should never be sent to the LLM or appear in responses. Changes: (1) Updated `src/prompts/voltaire.py` to remove `| chunk_id: xxx` from citation format instruction, (2) Updated `src/chains/chat_chain.py::_format_docs_with_titles()` to format context as `[source: {title}, page {page}]` without chunk IDs, (3) Added unit test `test_prompt_does_not_instruct_chunk_id_citations` to verify prompt doesn't instruct chunk ID citations, (4) Updated existing `test_context_formatting` to assert chunk IDs are NOT in LLM input, (5) Added integration test `test_rag_chain_does_not_expose_chunk_ids_to_llm` to verify end-to-end pipeline isolation. All 184 tests pass.
     - **Prompt refinement (2026-03-15, commit e372784):** Strengthened LLM prompting for better instruction clarity and citation control:
@@ -403,107 +405,340 @@ All test development in this plan follows this workflow:
 ## Step 13: Evaluation harness
 - Follow detail on eval-harness-spec_v3.md.
 
-## Step 14: Gouges corpus + persona + eval expansion
-- **Goal:** Add second philosopher with their own texts, prompt, and registry entry; expand eval dataset to include Gouges examples; verify quality with eval harness
+## Step 14: Mistral provider support
+- **Goal:** Add the Mistral API as an opt-in chat and embedding provider with pinned models, and stamp the embedding model on the index so a mismatch fails loudly. Ollama stays the default. The Mistral cutover step switches the default and builds the committed index; the Heroku preparation and deploy and domain steps ship exactly that configuration.
+- **Why:** Heroku cannot run Ollama as sidecar, so a public site needs a remote model host. Ollama's public API does not support the embedding and chat models that are currently working best for this application. To access those models from a heroku app, the best option at this point in time is to call them via Mistral's public API. The application has the flexibility to use Ollama locally for development and Mistral's API for production, but it is more desirable that we use the same LLM access pattern for both local development and prod to align those two environments. For example, this allows running of the eval harness on dev with the same parameters that are used in prod. Any regressions related to LLM access and performance will be noticed in the dev environment before pushing to prod.
+- **Design Decisions:**
+  - **Provider:** Mistral API, keeping the Mistral model family with one provider and one key. Ollama Cloud failed its spike (below). Self-hosted Ollama on an EC2 GPU is iced as "[Infra] Host Ollama on an EC2 GPU instance" in `BACKLOG.md`.
+  - **Reference configuration:** Mistral is the code default when no environment variables are set, so local development and production run the same models. Ollama stays available as an opt-in offline option and is not routinely evaluated. The default switch happens in the Mistral cutover step, not here.
+  - **Pinned models:** `mistral-small-2603` (chat) and `mistral-embed-2312` (embeddings). Never the `-latest` aliases: a repointed embedding alias would embed questions with a different model than the index and silently return wrong chunks, and a repointed chat alias would make eval runs incomparable. A pinned model that is retired fails loudly, and an upgrade is a deliberate change backed by an eval run.
+  - **Index ships in git:** the built Mistral index is committed, so the deployed index is exactly the evaluated one. Building it during deploy would call the API on every deploy and could differ from what was evaluated.
+  - **Eval tracking:** one golden dataset for all configurations. Baselines are compared only between runs whose snapshots share chat model, embedding model, and corpus version.
+  - **Cost control:** a monthly spending limit on each Mistral key (set on `luminary-local`; hard stop versus alert not verified), plus the app caps added in the Heroku preparation step.
+- **Spike testing results:**
+  - **Ollama Cloud: failed.** The key authenticated for `/api/tags`, but neither `mistral` nor `bge-m3` is offered; `/api/chat` returned `model 'mistral' not found`; `/api/embed` returned `unauthorized`. Ollama Cloud hosts a curated set of large chat models and no embedding models ([ollama/ollama#17129](https://github.com/ollama/ollama/issues/17129)). Pairing another Ollama Cloud chat model with a separate embeddings provider was rejected: it still forces a re-embed and adds a second provider and key. Revoke the `luminary-local` key on ollama.com.
+  - **Mistral API: passed.** 71 models listed. `mistral-small-latest` resolves to `mistral-small-2603` and `mistral-embed` to `mistral-embed-2312`; neither is marked deprecated. Chat returned a normal French reply to "Bonjour" (32 tokens). Embeddings returned a 1024-dimension vector; the input limit is 8,192 tokens, well above our chunk size. Pricing was not recorded, by Product Owner decision.
 
-### A. Add Gouges philosopher
+### A. Stamp the embedding model on the index and refuse a mismatch
+- **Why first:** `bge-m3` and `mistral-embed` both produce 1024-dimension vectors, so querying an index with the wrong model raises no error and returns plausible but wrong chunks.
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/vectorstores/test_corpus_stamp.py`: a freshly ingested collection carries the embedding provider and model next to the corpus version.
+   - `tests/unit/vectorstores/test_retriever.py`: a retriever built with a different configured embedding model fails with an error naming both models; an unstamped index opens with a logged warning and still returns results.
+   - Fakes only, no network.
+2. **Implement**
+   - When ingestion builds the Chroma collection, record the embedding provider and model in the collection metadata, next to the corpus version that `src/vectorstores/chroma.py` already stamps.
+   - When the retriever opens the collection, compare the stamp against `get_embedding_provider()` and `get_embedding_model()` and fail with an error naming both values if they differ. An unstamped (older) index logs a warning and keeps working.
+3. **Check In:** Confirm with the Product Owner.
 
-**Goal:** Extend the system to support Olympe de Gouges as a second philosopher
+### B. Mistral provider as an opt-in option
+- **Ollama stays the default in this step.** The Mistral cutover step switches the default together with the Mistral index, so no step leaves the default configuration querying a `bge-m3` index with `mistral-embed`.
+1. **Add tests for provider config and builders** (follow the Test Development Workflow)
+   - `tests/unit/configs/test_provider_config.py`: `mistral` parses for both `LLMProvider` and `EmbeddingProvider`; with no env vars the provider is still `ollama`; `LLM_PROVIDER=mistral` with no `LLM_MODEL` resolves to `mistral-small-2603`, and `EMBEDDING_PROVIDER=mistral` to `mistral-embed-2312`; `LLM_PROVIDER=ollama` with no `LLM_MODEL` resolves to `mistral`, and `EMBEDDING_PROVIDER=ollama` to `bge-m3`; a Mistral provider with no `MISTRAL_API_KEY` fails with a clear message; the chat builder sets `DEFAULT_TEMPERATURE`, `random_seed=DEFAULT_LLM_SEED`, and `max_tokens=DEFAULT_MAX_RESPONSE_TOKENS`.
+   - `tests/unit/configs/test_config_common.py` and `tests/unit/configs/test_config_vectorstore.py`: replace assertions on the single `DEFAULT_CHAT_MODEL` and `DEFAULT_EMBEDDING_MODEL` constants with the per-provider defaults.
+   - New `tests/external/test_mistral_external.py` (`external` marker; needs `MISTRAL_API_KEY` and network): one real chat call returns text, one real embedding call returns a 1024-dimension vector.
+2. **Implement provider config and builders**
+   - Add `langchain-mistralai`. Add `MISTRAL` to `LLMProvider` and `EmbeddingProvider` in `src/configs/provider_config.py`; build `ChatMistralAI` and `MistralAIEmbeddings` from `MISTRAL_API_KEY`.
+   - Default models are per provider (a mapping from provider to default model). Replace the single `DEFAULT_CHAT_MODEL` and `DEFAULT_EMBEDDING_MODEL` constants (`src/configs/common.py`, re-exported by `src/configs/vectorstore_config.py`) with that mapping, and update every importer.
+   - Chat builder sets temperature `DEFAULT_TEMPERATURE`, `random_seed=DEFAULT_LLM_SEED`, and `max_tokens=DEFAULT_MAX_RESPONSE_TOKENS` (new constant in `src/configs/common.py`), so the eval harness runs with the same response cap as production. Choose the cap above the longest answers in recent eval runs so it does not truncate normal answers. Keep the client's retry on rate limits (429) enabled so eval runs survive per-account limits.
+3. **Check In:** Confirm with the Product Owner.
+4. **Add tests for startup check and eval snapshot** (follow the Test Development Workflow)
+   - New `tests/unit/utils/test_provider_check.py`: Ollama providers run the existing health check; Mistral providers pass with a key present and fail with a clear message without one.
+   - Call sites (`tests/unit/test_chat_ui.py`, `tests/unit/test_scripts/test_script_chat.py`, `test_script_ingest.py`, `test_script_embed_and_store.py`, `test_script_run_eval.py`): each runs the provider-aware check at startup instead of the Ollama-only one.
+   - `tests/unit/eval/test_runner.py`: `get_system_snapshot` fills the Ollama process fields when a provider is Ollama and leaves them empty when both are Mistral.
+5. **Implement startup check and eval snapshot**
+   - Replace the Ollama-only startup checks with a provider-aware check: Ollama keeps the existing health check; Mistral checks the key is present. Call sites: `chat_ui.py`, `scripts/chat.py`, `scripts/ingest.py`, `scripts/embed_and_store.py`, `scripts/run_eval.py`.
+   - Eval snapshot (`get_system_snapshot` in `src/eval/runner.py`): capture the Ollama process fields only when a provider is Ollama; leave them empty otherwise.
+6. **Simple changes (no TDD: a one-line swap and docs, verified by mypy and by running the script)**
+   - Switch `src/eval/golden/scripts/query_for_golden_dataset.py` to `build_embeddings_from_env()`. Today it builds `OllamaEmbeddings(model=DEFAULT_EMBEDDING_MODEL)` directly, which ignores the configured provider and breaks once Mistral is selected. Confirm by running the script once.
+   - Update `.env.example` and the `DEVELOPMENT.md` variable table with the per-provider default models and how to opt into Mistral. In `.env.example`, show provider and model values as comments, not set values: a copied `LLM_MODEL=mistral` would be sent to the Mistral API and bypass the per-provider default.
+7. **Spike (no TDD: exploration of API behavior)**
+   - Run `tests/external/test_model_determinism.py` once with `LLM_PROVIDER=mistral`: the API does not guarantee identical output even with a seed. If responses differ, scope that test to Ollama explicitly and carry the finding into the Mistral baseline eval.
+8. **Check In:** Confirm with the Product Owner.
 
-- **First, extract a shared persona prompt and an author prompt contract** (no behaviour change for Voltaire):
-  - Move everything generic out of `src/prompts/voltaire.py` (citation rules, citation placement, verbatim source titles, response language, formatting examples) into a shared base prompt.
-  - Define a validated contract for what each author file must supply: personality and voice, opening phrases for responses, and the exit message. `voltaire.py` keeps only what injects Voltaire's personality.
-  - Why: without this, adding Gouges means copying the generic rules, and every later prompt fix would need to land in each copy. The contract makes a missing author field fail at load time rather than in production.
-  - **Test:** the existing prompt tests confirm the assembled Voltaire prompt is equivalent to today's; a new test confirms an author prompt missing a required field fails validation with a clear error.
-- Create `src/prompts/gouges.py` supplying only Gouges's personality through the contract (Gouges's voice, passionate advocacy for women's rights); the shared base prompt supplies mandatory citations and responding in `{language}`; export `build_gouges_prompt() -> ChatPromptTemplate`
-- Register `"gouges": AuthorConfig(prompt_factory=build_gouges_prompt, exit_message=<personalized message>)` in `AUTHOR_CONFIGS` in `src/configs/authors.py`
-- Add `GOUGES_DECLARATION` (a `WikisourceCollection` instance) to `src/configs/loader_configs.py`
-- Register `INGEST_CONFIGS["gouges"] = GOUGES_DECLARATION` in `loader_configs.py`
-- **Expand golden dataset:** Update `data/eval/golden_dataset.json` to **v2.0** add 3-4 Gouges examples covering women's rights, social contracts; ensure both Voltaire and Gouges examples present
-- **Test:** `tests/unit/prompts/test_gouges.py` assert prompt template has correct placeholders (`{context}`, `{question}`, `{language}`); assert `"gouges"` registered in `AUTHOR_CONFIGS`
-- **Test:** `tests/unit/chains/test_chat_chain.py` add test for `author="gouges"` in `build_chain` (mock LLM); assert it selects Gouges prompt
-- **Test:** `tests/unit/configs/test_loader_configs.py` add tests: validate GOUGES_DECLARATION fields, `INGEST_CONFIGS["gouges"]` points to correct collection specification
-- **Test:** once Gouges is registered, remove the skip on `TestGoldenDataset.test_extra_author_in_metadata_raises` in `tests/unit/schemas/test_eval.py` (skipped with "Requires multiple authors in AUTHOR_CONFIGS to test properly") and make it pass
-- **README:** Update Technology table if new deps; update CLI flags docs to show `gouges` as valid `--author` value; note that `scripts/ingest.py --author gouges` populates the Gouges corpus
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
 
-### B. Two-philosopher improvement cycle
+## Step 15: Operational tooling
+- **Goal:** Add the model availability check script and record latency and token usage per eval run. Both are standalone operational improvements that do not change runtime behavior.
 
-**Goal:** Confirms that eval harness and improvement workflow work for multiple philosophers, not just Voltaire. Determine if system design handles diverse philosophical voices equally well.
+### A. Model availability check
+- **Why:** Mistral retires dated models after notice. A retired chat model takes chat down until the model is switched and re-evaluated; a retired embedding model also requires re-embedding the corpus. This check gives warning before that happens. Run it before every deploy and periodically (see the Heroku runbook).
+1. **Add tests** (follow the Test Development Workflow)
+   - New `tests/unit/test_scripts/test_script_check_models.py`: with a fake model list, each configured model is reported present, deprecated (showing `deprecation` and `deprecation_replacement_model`), or missing; exit code is zero only when every configured model is present. No network.
+   - `tests/external/test_mistral_external.py`: one real call to `https://api.mistral.ai/v1/models` returns entries with the `id`, `deprecation`, and `deprecation_replacement_model` fields the script reads.
+2. **Implement**
+   - Add `scripts/check_models.py`: reads `https://api.mistral.ai/v1/models` and, for each configured Mistral model, reports present, deprecated, or missing. Exits non-zero when any configured model is deprecated or missing.
+3. **Check In:** Confirm with the Product Owner.
 
-**Prerequisites:** Gouges corpus ingested (`scripts/ingest.py --author gouges`), golden dataset created (subsection A)
+### B. Record latency and token usage per eval run
+- These are reported only, with no pass/fail thresholds: latency is too noisy in a batch run to gate on. Store token counts rather than dollars so old runs stay valid when prices change.
+- **Why here:** the Mistral baseline eval (in the Mistral cutover step) then shows quality, speed, and cost for Mistral in one run. It also serves the "latency measured" criteria on the reranker, hybrid retrieval, and query rewriting stories in `BACKLOG.md`.
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/schemas/test_eval.py`: `ExampleResult` accepts response time and input and output token counts, with null token counts allowed; an older artifact without these fields still loads.
+   - `tests/unit/eval/test_runner.py`: per-question timing and token counts are recorded (null when the provider does not report tokens); the run summary computes median, 95th percentile, and totals; existing quality metrics and pass/fail results are unchanged.
+   - `tests/integration/eval/test_eval_report_template.py`: the report template includes the new speed and token fields.
+   - Fakes only, no network.
+2. **Implement**
+   - For each eval question, record the response time and the input and output token counts on `ExampleResult` in `src/schemas/eval.py`. Each run reports median and 95th percentile response time and total input and output tokens.
+   - Add the new fields to the eval report template and the schema guardrail tests.
+3. **Check In:** Confirm with the Product Owner.
 
-- Run evaluations for both philosophers:
-  - `uv run python scripts/run_eval.py --author voltaire --language fr`
-  - `uv run python scripts/run_eval.py --author gouges --language fr`
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 16: Mistral cutover
+- **Goal:** Build the Mistral index, switch the default provider to Mistral, and run the baseline eval. This is the default switch; the Heroku preparation and deploy and domain steps ship exactly this configuration.
+- **Prerequisite:** the Mistral provider support step and the operational tooling step are complete.
+
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/configs/test_provider_config.py`: with no env vars the provider is `mistral` and the models are `mistral-small-2603` and `mistral-embed-2312`.
+   - `tests/unit/configs/test_config_vectorstore.py`: the default `CHROMA_DB_PATH` is `indexes/mistral-embed-2312/`.
+   - `tests/integration/eval/test_golden_dataset_integration.py`: every `expected_chunk_ids` entry in the latest golden dataset exists in the committed Mistral index. This reads the real index, so it stays red until the index is built.
+2. **Build the index and switch the default**
+   - Build the Mistral index into a clean, empty tracked directory, `indexes/mistral-embed-2312/`. In the same change, make Mistral the default provider for chat and embeddings and make that directory the default `CHROMA_DB_PATH`, so the default embedding model and the default index always match. The Ollama index stays at the gitignored `data/chroma_db/` and is selected with `CHROMA_DB_PATH` when using Ollama. Commit the Mistral index.
+   - Chunk ids derive from position, not the embedding model, so the golden dataset's `expected_chunk_ids` should stay valid; the integration test above proves it.
+   - Update `.env.example` and the `DEVELOPMENT.md` variable table: Mistral is the default; describe how to opt into Ollama, including `CHROMA_DB_PATH=data/chroma_db/` for the Ollama index.
+   - External tests (`tests/external/`) call `build_chain()`, so they now follow the Mistral default and hit the API. Update their prerequisite docstrings.
+3. **Check In:** Confirm with the Product Owner.
+4. **Run the baseline eval (no TDD: an experiment whose output is an eval report, not code)**
+   - Run the eval for English and French twice with identical settings, to measure run-to-run noise on the API (local Ollama with a fixed seed was repeatable; the API may not be). Compare per language and per metric against the latest Ollama baseline with the same corpus version, using the roughly plus or minus 0.05 aggregate noise floor from `eval_report_2026-07-13T13-07-25.md`.
+   - Interpret retrieval deltas with care: the golden expected chunks were picked by an LLM judge from the top 15 `bge-m3` candidates (`retrieve_candidate_chunks` in `src/eval/golden/dataset_generation.py`), so the answer key leans toward `bge-m3`. A small retrieval drop is weaker evidence against `mistral-embed` than it looks; a gain is stronger evidence for it.
+   - The prompts were tuned on the 7B Ollama model. If citation format or voice regress on `mistral-small-2603`, fix the prompt here and re-run, for at most 3 fix-and-rerun rounds. Anything still open after that becomes a story in `BACKLOG.md`. Prompt wording is judged by the eval, not by unit tests; the existing prompt tests in `tests/unit/prompts/test_voltaire.py` must still pass.
+   - Report the recorded speed and token usage alongside quality, per language.
+   - Write a narrative eval report with an adopt or reject recommendation. On reject, stop and revisit the iced EC2 story with the Product Owner.
+5. **Check In:** Confirm with Product Owner.
+
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 17: Heroku preparation
+- **Goal:** Verify that the app fits within Heroku's slug and memory limits, and add app-side usage caps before launch.
+- **Why:** Everything runs only on a local machine, so nobody else can use Luminary. Speed to a public URL is the priority.
+- **Prerequisite:** the Mistral cutover step complete and its baseline eval approved by the Product Owner.
+
+### A. Slug size and memory spike (no TDD: exploration of platform limits)
+- **Why first:** chromadb plus the committed index is the biggest deploy risk against Heroku's 500MB slug limit and 512MB dyno memory. Find out before building anything else for the deploy.
+- `Procfile`: `web: streamlit run chat_ui.py --server.port=$PORT --server.address=0.0.0.0`. Make Streamlit installable by the Heroku uv build (move it into core dependencies or install the `ui` extra).
+- Do a throwaway deploy to a Heroku app and record slug size and dyno memory under one chat question. If either is over the limit, stop and revisit the hosting plan with the Product Owner.
+- **Check In:** Confirm with the Product Owner.
+
+### B. App changes before launch
+1. **Review terms (no TDD: reading):** review Mistral's data retention and training terms for API traffic. The result decides whether the notice below is needed.
+2. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/test_chat_ui.py`: a question over the length cap is rejected with a localized message and never reaches the chain; once the per-session message cap is reached, further questions are refused with a localized message; questions under both caps behave as today.
+   - `tests/unit/test_chat_ui.py`, only if user questions are retained or used for training: a one-line data notice renders.
+   - `tests/unit/configs/test_config_common.py`: the two cap constants exist and are positive.
+   - The registered-keys check in `tests/unit/i18n/test_messages.py` covers the new refusal and notice message keys in every locale.
+3. **Implement**
+   - A cap on question length and a per-session message cap in `st.session_state`, beside the response-token cap set in the Mistral provider support step. These bound casual abuse; the provider spend limit is the backstop.
+   - Add both cap constants to `src/configs/common.py` and the refusal messages (and the data notice, if needed) through `src/i18n`.
+4. **Check In:** Confirm with the Product Owner.
+
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 18: Deploy and domain
+- **Goal:** Serve the chat UI at `https://luminarychat.com` on Heroku, running the Mistral reference configuration: same pinned models, same committed index, same caps. Both parts are no-TDD infrastructure operations verified against the live site.
+- **Prerequisite:** the Heroku preparation step complete.
+
+### A. Deploy on the Heroku URL (no TDD: infrastructure and operations, verified against the live site)
+- Keys live only in Heroku config vars (`heroku config:set`); `.env` is local only and never deployed. Use a separate production key named `luminary-heroku-prod` on console.mistral.ai, with its own spending limit, so either key can be revoked or rotated without breaking the other. Both are stored as `MISTRAL_API_KEY`.
+- Use a paid dyno (no sleeping, managed TLS).
+- Write a short runbook covering deploy, redeploy, running `scripts/check_models.py`, re-embedding after a model change (rebuild index, eval, commit, redeploy), key rotation, and checking spend.
+- **Verify:** the `herokuapp.com` URL serves the chat UI with working retrieval and citations in English and French; the deployed index's stamped corpus version and embedding model match the Mistral baseline eval run; no key is committed.
+- **Check In:** Confirm with the Product Owner.
+
+### B. Custom domain (no TDD: DNS, verified against the live site)
+- Add `luminarychat.com` with `heroku domains:add` and point DNS at the Heroku target.
+- Add the domain renewal date to the runbook.
+- **Verify:** `https://luminarychat.com` serves the chat UI over TLS.
+- **Check In:** Confirm with the Product Owner.
+
+- **README / DEVELOPMENT.md:** a "Deploying to Heroku" section (required config vars, `heroku config:set` commands, how the index ships); add `Procfile` and `indexes/` to the project structure diagrams.
+
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 19: Multi-author infrastructure
+- **Goal:** Prepare the ingestion and eval infrastructure for multiple authors: support multiple works per author and harden the golden dataset generator.
+- **Runs on the Mistral reference configuration** (Mistral API, committed index) established in the Mistral cutover step.
+
+### A. Support multiple works per author
+- No new work is added in this part, so the corpus and the committed index are unchanged and no redeploy is needed.
+- **Why first:** Gouges's Déclaration des droits de la femme et de la citoyenne is short (a preamble, 17 articles, and a postscript), so Gouges will likely need more than one work for adequate grounding. Registering Gouges as a list from the start avoids rewriting her config later. Voltaire's second work is "[Ingestion] Add Traité sur la tolérance to Voltaire's corpus" in `BACKLOG.md`, which builds on this part.
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/test_scripts/test_script_scrape_wikisource.py` and `tests/unit/test_scripts/test_script_embed_and_store.py`: a fake author with two works scrapes and embeds both, each into its own `corpus/raw/<document_id>/` folder.
+   - `tests/unit/test_scripts/test_script_ingest.py`: `--author`, `--skip-scrape`, and `--skip-embed` behave as before.
+   - `tests/unit/configs/test_config_loader.py`: every `INGEST_CONFIGS` value is a non-empty list of `WikisourceCollection`.
+   - `tests/integration/test_corpus_pin_integration.py`: re-running ingestion for Voltaire produces the same chunk ids as before.
+2. **Implement**
+   - Change `INGEST_CONFIGS` in `src/configs/loader_configs.py` from `dict[str, WikisourceCollection]` to `dict[str, list[WikisourceCollection]]`. Update `scrape_author` (`scripts/scrape_wikisource.py`) and `embed_author` (`scripts/embed_and_store.py`) to loop over an author's works, each still saved under `corpus/raw/<document_id>/`. `validate_author` and `resolve_authors` in `src/utils/cli_helpers.py` keep their behavior.
+3. **Check In:** Confirm with the Product Owner.
+
+### B. Harden the golden dataset generator
+- **Why before adding Gouges:** every previous dataset update needed manual cleanup of the output JSON for exactly these three failures, and adding Gouges generates a new dataset. Source: "Harden Golden Dataset Generator" in `docs/specs/eval-harness-spec_v3.md`.
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/eval/golden/test_dataset_generation.py`: `validate_generated_example` rejects duplicate ids, a language mismatch in both directions, and wrong-language keywords in both directions; a valid example passes.
+2. **Implement**
+   - Add a `validate_generated_example` pre-save check to the generator (`src/eval/golden/dataset_generation.py`, called from `src/eval/golden/scripts/generate_golden_dataset.py`) that rejects duplicate ids, a mismatch between the `language` field and the question text, and `expected_keywords` written in the wrong language.
+   - Tighten the generator prompts to match (no TDD for prompt wording; the Verify run below judges it).
+3. **Verify:** regenerating from `src/eval/golden/configs/voltaire_examples.json` produces a dataset that passes validation on every entry without manual editing.
+4. **Check In:** Confirm with the Product Owner.
+
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 20: Gouges persona
+- **Goal:** Add Gouges as a second philosopher with her own prompt and registry entry. Extract the shared persona prompt first so the generic rules live in one place.
+
+### A. Extract a shared persona prompt and an author prompt contract
+- No behaviour change for Voltaire; this is a refactor reviewed on its own before any new author lands.
+- **Why:** without this, adding Gouges means copying the generic rules, and every later prompt fix would need to land in each copy. The contract makes a missing author field fail at load time rather than in production.
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/prompts/test_voltaire.py`: pin today's assembled Voltaire prompt (all messages, in order) before touching production code. These tests pass now and must still pass after the refactor; they guard behaviour, so they are not expected to go red.
+   - New `tests/unit/prompts/test_base.py`: an author prompt missing a required field (personality and voice, opening phrases, exit message) fails validation with an error naming the field; a complete fake author assembles a prompt containing the shared citation and language rules. These go red first.
+2. **Implement**
+   - Move everything generic out of `src/prompts/voltaire.py` (citation rules, citation placement, verbatim source titles, response language, formatting examples) into a shared base prompt, `src/prompts/base.py`.
+   - Define a validated contract for what each author file must supply: personality and voice, opening phrases for responses, and the exit message. `voltaire.py` keeps only what injects Voltaire's personality.
+3. **Check In:** Confirm with the Product Owner.
+
+### B. Gouges prompt
+- The prompt only, not yet registered as an author, so the integration tests that run for every registered author stay green.
+1. **Add tests** (follow the Test Development Workflow)
+   - New `tests/unit/prompts/test_gouges.py`: the prompt template has the `{context}`, `{question}`, and `{language}` placeholders and passes the author prompt contract.
+2. **Implement**
+   - Create `src/prompts/gouges.py` supplying only Gouges's personality through the contract (Gouges's voice, passionate advocacy for women's rights); the shared base prompt supplies mandatory citations and responding in `{language}`; export `build_gouges_prompt() -> ChatPromptTemplate`.
+3. **Check In:** Confirm with the Product Owner.
+
+### C. Register and ingest Gouges
+- **Why one part:** the golden dataset and corpus integration tests (`tests/integration/eval/test_golden_dataset_integration.py`, `tests/integration/test_corpus_pin_integration.py`) run for every registered author, so registration and ingestion land together to keep the suite green at the boundary.
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/configs/test_config_authors.py`: `"gouges"` is registered in `AUTHOR_CONFIGS` with a non-empty exit message.
+   - `tests/unit/chains/test_chat_chain.py`: `build_chain(author="gouges")` with a mock LLM selects the Gouges prompt.
+   - `tests/unit/configs/test_config_loader.py`: `GOUGES_DECLARATION` fields are valid and `INGEST_CONFIGS["gouges"]` contains it.
+   - `tests/unit/schemas/test_eval.py`: remove the skip on `TestGoldenDataset.test_extra_author_in_metadata_raises` (skipped with "Requires multiple authors in AUTHOR_CONFIGS to test properly").
+2. **Implement**
+   - Register `"gouges": AuthorConfig(prompt_factory=build_gouges_prompt, exit_message=<personalized message>)` in `AUTHOR_CONFIGS` in `src/configs/authors.py`.
+   - Add `GOUGES_DECLARATION` (a `WikisourceCollection` instance) to `src/configs/loader_configs.py` and register `INGEST_CONFIGS["gouges"] = [GOUGES_DECLARATION]`. Check Wikisource for further Gouges works in modern spelling; the Product Owner decides whether to add any here.
+3. **Ingest and build the dataset (no TDD: running existing, tested tooling on new data)**
+   - Ingest Gouges (`scripts/ingest.py --author gouges`), rebuild the committed index, and redeploy per the Heroku runbook. The integration tests named above go green once her files exist.
+   - **Gouges golden dataset:** add `src/eval/golden/configs/gouges_examples.json` with 3 to 4 EN/FR question pairs (women's rights, social contracts), then generate `evals/golden/persona_gouges_v1.0_<date>.json` with `generate_golden_dataset.py --config src/eval/golden/configs/gouges_examples.json`. The Voltaire dataset (latest `evals/golden/persona_voltaire_v3.6_2026-06-29.json`) is unchanged, so its baseline stays comparable.
+- **README:** Update Technology table if new deps; update CLI flags docs to show `gouges` as valid `--author` value; note that `scripts/ingest.py --author gouges` populates the Gouges corpus.
+4. **Check In:** Confirm with the Product Owner.
+
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 21: Two-philosopher improvement cycle
+- **Goal:** Confirms that eval harness and improvement workflow work for multiple philosophers, not just Voltaire. Determine if system design handles diverse philosophical voices equally well.
+- **Prerequisites:** Gouges corpus ingested and the Gouges golden dataset generated (see the Gouges persona step).
+- **Runs on the Mistral reference configuration** (Mistral API, committed index). Any corpus change, such as a new chunk size, rebuilds the committed index from an empty directory and is redeployed by following the Heroku runbook.
+
+**No TDD for the analysis:** this is an experiment measured by the eval harness. Any fix that changes code behaviour (shared configs such as chunk size or retrieval parameters, new logic) goes test first under the Test Development Workflow. Prompt wording and golden dataset edits are judged by the re-run eval.
+
+- Run evaluations for both philosophers, one dataset each. Each run reports scores per language (English and French) on its own:
+  - `uv run python scripts/run_eval.py --golden-path evals/golden/<latest persona_voltaire file>`
+  - `uv run python scripts/run_eval.py --golden-path evals/golden/<persona_gouges file>`
 - Compare results:
   - Which philosopher has stronger scores overall?
   - Are there philosopher-specific patterns (e.g., Voltaire better at citations, Gouges better at faithfulness)?
   - Do both philosophers struggle with the same metrics, or different ones?
+  - Interpret deltas against the roughly plus or minus 0.05 noise floor and the API run-to-run noise measured in the Mistral baseline eval.
 - Analyze Gouges-specific issues:
   - Review results against each metric in the eval artifact.
   - Additionally, determine whether Gouges examples require different chunk size or retrieval parameters than Voltaire?
 - Implement fixes:
-  - May involve editing `src/prompts/gouges.py`, `data/eval/golden_dataset.json`, or shared configs
+  - May involve editing `src/prompts/gouges.py`, `src/eval/golden/configs/gouges_examples.json` (then regenerating the Gouges dataset), or shared configs
   - Consider whether fixes should be philosopher-specific or apply to both
-- Re-run both evaluations to verify improvements
-- **Optional:** Run English evaluations if time permits (`--language en`)
+- Re-run both evaluations to verify improvements, for at most 3 fix-and-rerun rounds. Anything still open after that becomes a story in `BACKLOG.md`.
 - **Document findings:** using the existing eval harness and automated eval_report methodology including comparative scores (Voltaire vs Gouges, before/after).
-  
-**Update this plan:** Mark Step 14 completed `✅`. Document deviations below:
+- **Check In:** Confirm with the Product Owner.
 
-## Step 15: Philosopher salon
-- **Goal:**
-  - The user opens a salon with one question. Each chosen philosopher answers it, then responds to what the others said, across a fixed number of rounds.
-  - Every turn is grounded in the speaker's own texts and cites them. Purpose is learning, so there is no host, narration, or stage direction, and no verdict.
-  - LangChain agents decide when and how to retrieve (follow-up retrieval, self-critique), replacing the fixed RAG chain for salon turns.
-  - The salon shows in the web UI turn by turn and downloads as a Markdown transcript.
+- **Update this plan:** Mark this step completed `✅`. Document deviations below.
+
+## Step 22: Philosopher agent and parity
+- **Goal:** Build a LangChain philosopher agent that decides when and how to retrieve (follow-up retrieval, self-critique), replacing the fixed RAG chain for salon turns, and verify it matches the fixed RAG chain on the golden datasets. This is the go/no-go gate for the salon: if an agent cannot match the chain, the salon design is revisited before any engine or UI is built.
+- **Context:** The user opens a salon with one question. Each chosen philosopher answers it, then responds to what the others said, across a fixed number of rounds. Every turn is grounded in the speaker's own texts and cites them. Purpose is learning, so there is no host, narration, or stage direction, and no verdict. The salon shows in the web UI turn by turn and downloads as a Markdown transcript.
+- **Evaluation note:** the golden datasets are not extended for the salon. Agent parity (this step) and salon checks (the salon evaluation step) hold the evaluation plan.
+
+1. **Add tests** (follow the Test Development Workflow)
+   - Create `tests/unit/agents/` (with `__init__.py`).
+   - New `tests/unit/agents/test_philosopher_agent.py`: mock LLM and retriever tool; the agent retrieves, returns a `ChatResponse`, handles empty retrieval, and is usable as a `Runnable[str, ChatResponse]` that the eval runner can invoke in place of the chain.
+   - `tests/unit/eval/test_runner.py`: the runner accepts an agent in place of the chain and records the tool call count per question (response time is already recorded since the operational tooling step).
+   - `tests/unit/schemas/test_eval.py`: `ExampleResult` accepts a tool call count; older artifacts still load.
+   - `tests/unit/test_scripts/test_script_run_eval.py`: `--agent` runs the golden dataset through the philosopher agent instead of the chain.
+   - New `tests/external/test_philosopher_agent_external.py` (`external` marker; needs `MISTRAL_API_KEY` and the committed index): one real agent call uses the retriever tool through Mistral tool calling and returns a `ChatResponse` with at least one citation.
+2. **Implement**
+   - Create `src/agents/` (with `__init__.py`).
+   - `src/agents/philosopher_agent.py`: `build_philosopher_agent(author, llm=None)`, a ReAct-style agent with the author's ChromaDB retriever as its only tool; `max_iterations=5`; uses `VECTOR_DB_PATH`. Exposed as a `Runnable[str, ChatResponse]`.
+   - `scripts/run_eval.py --agent`, and the tool call count on `ExampleResult` in `src/schemas/eval.py` and in the eval report template.
+3. **Check In:** Confirm with the Product Owner.
+4. **Run the parity eval (no TDD: an experiment whose output is an eval report)**
+   - Run the current golden datasets (Voltaire and Gouges) with `--agent`. Compare per metric and per language against the latest chain baseline, using the documented noise floor and the API run-to-run noise from the Mistral cutover step.
+   - Any drop beyond noise is fixed or written up as an accepted tradeoff, for at most 3 fix-and-rerun rounds. Code fixes go test first.
+   - Write a narrative eval report covering parity, speed, and tool calls, with an adopt or reject recommendation. On reject, stop and revisit the salon design with the Product Owner.
+5. **Check In:** Confirm with the Product Owner.
+
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 23: Salon engine, CLI, and UI
+- **Goal:** Build the salon engine, CLI, and web UI. The user opens a salon with one question, each philosopher answers across a fixed number of rounds, and the transcript downloads as Markdown.
+- **Prerequisite:** the philosopher agent step passed its parity eval.
 - **Out of scope:** the user stepping in mid-salon (icebox: "[Chat] Step into a salon between rounds"); dramatization (icebox: "[UX] Dramatized salon").
-- **Evaluation note:** the golden datasets are not extended for the salon. Part C holds a dedicated evaluation plan.
 
 ### A. Salon engine and CLI
-- Create `src/agents/` (with `__init__.py`) and `tests/unit/agents/`.
-- Add `src/schemas/salon.py`, exported from `src/schemas/__init__.py`:
-  - `SalonTurn(BaseModel)`: `author`, `round` (1-based), plus every field of `ChatResponse`, so existing eval metrics apply unchanged.
-  - `SalonTranscript(BaseModel)`: `question`, `language`, `authors`, `turns: list[SalonTurn]`.
-- `src/agents/philosopher_agent.py`:
-  - `build_philosopher_agent(author, llm=None)`: ReAct-style agent with the author's ChromaDB retriever as its only tool; `max_iterations=5`; uses `VECTOR_DB_PATH`.
-  - The agent receives the question and the turns so far. In round 1 it answers the question; in later rounds it responds to specific points made by the others, citing only its own texts.
-  - Returns a `SalonTurn`.
-- `src/agents/salon.py`:
-  - `run_salon(question, authors, language, rounds=DEFAULT_SALON_ROUNDS, llm=None) -> Iterator[SalonTurn]`: yields each turn as it finishes so frontends can show progress.
-  - Turns run sequentially (avoids thread-safety issues with shared ChromaDB), in declared author order within each round.
-  - `DEFAULT_SALON_ROUNDS = 2`, `MAX_SALON_ROUNDS = 3` in `src/configs/common.py`; requires at least 2 authors. Cap bounds cost: authors x rounds x up to 5 agent steps.
-  - No synthesis or adjudication.
-- `src/salon/transcript.py`: `render_markdown(transcript) -> str` (question, then each turn under the speaker's name and round, with that turn's sources). Pure function, shared by the CLI and UI.
-- `scripts/salon.py` CLI: `--authors` (default: all registered authors in `AUTHOR_CONFIGS`, `src/configs/authors.py`), `--rounds`, `--show-chunks`, `--save PATH` (writes the Markdown transcript). Language is detected from the question with `detect_language` (`src/utils/language.py`).
-- **Test:** `tests/unit/agents/test_philosopher_agent.py`: mock LLM and retriever tool; agent retrieves, returns a `SalonTurn`, sees earlier turns in round 2+, handles empty retrieval.
-- **Test:** `tests/unit/agents/test_salon.py`: mock agents; turn order is round by round in author order; every agent gets the same question; rejects fewer than 2 authors and rounds above the cap.
-- **Test:** `tests/unit/salon/test_transcript.py`: Markdown contains question, speaker headers per turn, per-turn sources.
-- **Test:** `tests/unit/test_scripts/test_salon.py`: flags forwarded, headers per turn, `--save` writes the file.
-- **Verify:** `uv run python scripts/salon.py --authors voltaire gouges` with a question on rights: round 2 turns refer to the other speaker and still cite only the speaker's own texts.
-- **Check In:** Confirm with the Product Owner before Part B.
+1. **Add tests for the salon schemas and engine** (follow the Test Development Workflow)
+   - New `tests/unit/schemas/test_salon.py`: `SalonTurn` requires `author` and a 1-based `round` and carries every `ChatResponse` field; `SalonTranscript` holds `question`, `language`, `authors`, and ordered `turns`.
+   - `tests/unit/agents/test_philosopher_agent.py`: given earlier turns, the agent responds to them in round 2+ and still cites only its own texts.
+   - New `tests/unit/agents/test_salon.py`: mock agents; turn order is round by round in author order; every agent gets the same question; turns are yielded one at a time; rejects fewer than 2 authors and rounds above the cap.
+   - `tests/unit/configs/test_config_common.py`: `DEFAULT_SALON_ROUNDS` is 2 and does not exceed `MAX_SALON_ROUNDS`.
+2. **Implement the salon schemas and engine**
+   - Add `src/schemas/salon.py`, exported from `src/schemas/__init__.py`:
+     - `SalonTurn(BaseModel)`: `author`, `round` (1-based), plus every field of `ChatResponse`, so existing eval metrics apply unchanged.
+     - `SalonTranscript(BaseModel)`: `question`, `language`, `authors`, `turns: list[SalonTurn]`.
+   - Extend the philosopher agent to receive the turns so far. In round 1 it answers the question; in later rounds it responds to specific points made by the others, citing only its own texts.
+   - `src/agents/salon.py`:
+     - `run_salon(question, authors, language, rounds=DEFAULT_SALON_ROUNDS, llm=None) -> Iterator[SalonTurn]`: yields each turn as it finishes so frontends can show progress.
+     - Turns run sequentially (avoids thread-safety issues with shared ChromaDB), in declared author order within each round.
+     - `DEFAULT_SALON_ROUNDS = 2`, `MAX_SALON_ROUNDS = 3` in `src/configs/common.py`; requires at least 2 authors. Cap bounds cost: authors x rounds x up to 5 agent steps.
+     - No synthesis or adjudication.
+3. **Check In:** Confirm with the Product Owner.
+4. **Add tests for the transcript and CLI** (follow the Test Development Workflow)
+   - New `tests/unit/salon/test_transcript.py` (create `tests/unit/salon/` with `__init__.py`): Markdown contains the question, a speaker and round header per turn, and per-turn sources.
+   - New `tests/unit/test_scripts/test_script_salon.py`: mock `run_salon`; flags forwarded, `--authors` defaults to all registered authors, language comes from `detect_language`, headers printed per turn, `--save` writes the file.
+5. **Implement the transcript and CLI**
+   - `src/salon/transcript.py`: `render_markdown(transcript) -> str` (question, then each turn under the speaker's name and round, with that turn's sources). Pure function, shared by the CLI and UI.
+   - `scripts/salon.py` CLI: `--authors` (default: all registered authors in `AUTHOR_CONFIGS`, `src/configs/authors.py`), `--rounds`, `--show-chunks`, `--save PATH` (writes the Markdown transcript). Language is detected from the question with `detect_language` (`src/utils/language.py`).
+6. **Verify:** `uv run python scripts/salon.py --authors voltaire gouges` with a question on rights: round 2 turns refer to the other speaker and still cite only the speaker's own texts.
+7. **Check In:** Confirm with the Product Owner.
 
 ### B. Salon in the web UI
-- `chat_ui.py`: sidebar mode switch, "Chat" (today's behaviour, unchanged) or "Salon".
-- Salon mode: multiselect of authors (at least 2), rounds selector, `st.chat_input` for the opening question.
-- Stream each `SalonTurn` into its own `st.chat_message`, labelled with the author's name and round, with that turn's sources caption (reuse `format_sources` from `src/utils/formatting.py`).
-- When the salon finishes, show `st.download_button` with the `render_markdown` output, built in memory (no disk writes; suits Heroku's ephemeral filesystem). A new question starts a new salon.
-- Localize new UI strings through `src/i18n`.
-- **Test:** extend `tests/unit/test_chat_ui.py`: salon mode renders one message per turn, download button offers the transcript, chat mode unaffected.
-- **Verify:** run the UI, hold a 2-round salon in French and in English, download and open the transcript.
-- **Check In:** Confirm with the Product Owner before Part C.
+1. **Add tests** (follow the Test Development Workflow)
+   - `tests/unit/test_chat_ui.py`: salon mode renders one message per turn labelled with author and round, each with its sources caption; the download button offers the `render_markdown` transcript; fewer than 2 selected authors blocks the salon; a new question starts a new salon; chat mode is unaffected.
+   - `tests/unit/test_chat_ui.py`: a salon counts as authors x rounds messages against the per-session message cap from the Heroku preparation step; a salon that would exceed the remaining allowance is refused with a localized message and never calls `run_salon`.
+   - The registered-keys check in `tests/unit/i18n/test_messages.py` covers the new salon message keys in every locale.
+2. **Implement**
+   - `chat_ui.py`: sidebar mode switch, "Chat" (today's behaviour, unchanged) or "Salon".
+   - Salon mode: multiselect of authors (at least 2), rounds selector, `st.chat_input` for the opening question.
+   - Charge each salon against the per-session message cap before it starts, since one salon question costs many model calls.
+   - Stream each `SalonTurn` into its own `st.chat_message`, labelled with the author's name and round, with that turn's sources caption (reuse `format_sources` from `src/utils/formatting.py`).
+   - When the salon finishes, show `st.download_button` with the `render_markdown` output, built in memory (no disk writes; suits Heroku's ephemeral filesystem). A new question starts a new salon.
+   - Localize new UI strings through `src/i18n`.
+3. **Verify:** run the UI, hold a 2-round salon in French and in English, download and open the transcript.
+4. **Check In:** Confirm with the Product Owner.
 
-### C. Evaluation
-- **Goal:** Show that agents answer at least as well as the chain, and that a salon keeps each philosopher grounded in their own texts.
-- **Agent parity (main gate):** expose each philosopher agent as a `Runnable[str, ChatResponse]` and run the current golden datasets through it in place of the chain. Compare per metric and per language against the latest chain baseline, using the documented noise floor. Any drop beyond noise is fixed or written up as an accepted tradeoff.
-- **Salon checks:** add `scripts/run_eval.py --salon`, which runs `run_salon` with all registered authors on each golden question.
-  - Round 1 turn from the question's own author: scored with every applicable metric, as in a normal run.
-  - All other turns: author-agnostic metrics only (citation consistency, language compliance).
-  - New deterministic metric `author_isolation`: share of a turn's retrieved and cited passages whose chunk metadata belongs to the speaker. Target 1.0 on every turn, including later rounds where the agent has read the others' quotes.
-- **Cost:** record tool calls and wall-clock time per turn in the eval artifact.
-- **Test:** `tests/unit/eval/metrics/test_author_isolation.py`: all-own passages score 1.0, mixed authors score the correct fraction, empty retrieval handled. Runner tests confirm salon mode applies the full metric set only to the own author's round 1 turn.
-- **Report:** narrative eval report covering agent parity and salon checks, using the existing template.
-- **Check In:** Product Owner reviews parity results before agents replace the chain.
+- **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+
+## Step 24: Salon evaluation
+- **Goal:** Show that a salon keeps each philosopher grounded in their own texts. Agent parity was settled in the philosopher agent step.
+
+1. **Add tests for salon eval support** (follow the Test Development Workflow)
+   - New `tests/unit/eval/metrics/test_author_isolation.py`: all-own passages score 1.0, mixed authors score the correct fraction, empty retrieval handled; the metric is registered in `METRIC_REGISTRY` (`tests/unit/eval/metrics/test_metric_registry.py`).
+   - `tests/unit/eval/test_runner.py`: salon mode applies the full metric set only to the own author's round 1 turn and author-agnostic metrics (citation consistency, language compliance, `author_isolation`) to every other turn; tool calls and wall-clock time are recorded per turn.
+   - `tests/unit/schemas/test_eval.py`: the eval artifact accepts per-turn results with tool call counts and timing; older artifacts still load.
+   - `tests/unit/test_scripts/test_script_run_eval.py`: `--salon` runs `run_salon` with all registered authors on each golden question.
+2. **Implement salon eval support**
+   - Add `scripts/run_eval.py --salon`, which runs `run_salon` with all registered authors on each golden question. Round 1 turn from the question's own author is scored with every applicable metric, as in a normal run; all other turns get author-agnostic metrics only.
+   - New deterministic metric `author_isolation`: share of a turn's retrieved and cited passages whose chunk metadata belongs to the speaker.
+   - Record tool calls and wall-clock time per turn in the eval artifact.
+3. **Check In:** Confirm with the Product Owner.
+4. **Run the salon checks (no TDD: an experiment whose output is an eval report)**
+   - Run `scripts/run_eval.py --salon`. Target `author_isolation` 1.0 on every turn, including later rounds where the agent has read the others' quotes. Fixes are capped at 3 fix-and-rerun rounds; code fixes go test first.
+   - **Report:** narrative eval report covering salon checks and cost, using the existing template.
+5. **Check In:** Confirm with the Product Owner.
 
 - **README:** salon CLI section (command, flags table, example question), salon row in Example Usage, UI salon mode, `src/agents/` and `src/salon/` in project structure, and the pipeline below in Architecture Overview:
 ```
@@ -533,6 +768,8 @@ luminary/
 │   └── eval/
 │       └── metrics/
 ├── scripts/
+├── indexes/
+│   └── mistral-embed-2312/
 ├── data/
 │   ├── raw/
 │   ├── chroma_db/
@@ -544,5 +781,6 @@ luminary/
 │   └── external/
 ├── locales/
 ├── docs/
+├── Procfile
 └── chat_ui.py
 ```
