@@ -19,7 +19,6 @@ import argparse
 import logging
 
 from langchain_chroma import Chroma
-from langchain_ollama import OllamaEmbeddings
 
 from dotenv import load_dotenv
 
@@ -27,14 +26,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from src.configs.common import (
-    DEFAULT_EMBEDDING_MODEL,
     ENGLISH_ISO_CODE,
     FRENCH_ISO_CODE,
     VECTOR_DB_PATH,
 )
+from src.configs.provider_config import build_embeddings_from_env, get_embedding_model, get_embedding_provider
 from src.configs.vectorstore_config import COLLECTION_NAME, DEFAULT_K
 from src.utils.logging import setup_cli_logging
-
 
 def query_and_display(
     logger: logging.Logger,
@@ -110,11 +108,11 @@ def main() -> None:
         return
 
     logger.info(f"Using vector database: {VECTOR_DB_PATH}")
-    logger.info(f"Using embedding model: {DEFAULT_EMBEDDING_MODEL}")
+    logger.info(f"Using embedding model: {get_embedding_provider()}/{get_embedding_model()}")
     logger.info(f"Retrieving k={DEFAULT_K} chunks per query")
 
     # Initialize embeddings and collection
-    embeddings = OllamaEmbeddings(model=DEFAULT_EMBEDDING_MODEL)
+    embeddings = build_embeddings_from_env()
     collection = Chroma(
         persist_directory=str(VECTOR_DB_PATH),
         embedding_function=embeddings,

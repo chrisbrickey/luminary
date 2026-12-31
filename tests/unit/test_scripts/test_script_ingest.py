@@ -21,22 +21,22 @@ TEST_DB_PATH = "test/db"
 class TestIngestMain:
     """Test main() function of ingest script."""
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.ingest_author")
     def test_default_arguments(
         self,
         mock_ingest: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test main() with default arguments."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
 
         with patch("sys.argv", ["ingest.py"]):
             from scripts.ingest import main
             main()
 
-        # Verify Ollama check was called
-        mock_ollama.assert_called_once()
+        # Verify provider check was called
+        mock_provider_check.assert_called_once()
 
         # Verify ingest_author called for all authors (since default author is None)
         assert mock_ingest.call_count == len(INGEST_CONFIGS)
@@ -47,23 +47,23 @@ class TestIngestMain:
         assert call_kwargs["skip_scrape"] is False
         assert call_kwargs["skip_embed"] is False
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.subprocess.run")
     def test_default_scrape_and_embed(
         self,
         mock_run: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test default behavior: both scrape and embed."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_run.return_value = MagicMock(returncode=0)
 
         with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR]):
             from scripts.ingest import main
             main()
 
-        # Verify Ollama check was called
-        mock_ollama.assert_called_once()
+        # Verify provider check was called
+        mock_provider_check.assert_called_once()
 
         # Verify both scripts were called
         assert mock_run.call_count == 2
@@ -86,23 +86,23 @@ class TestIngestMain:
         ]
         assert embed_call[1]["check"] is True
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.subprocess.run")
     def test_skip_scrape(
         self,
         mock_run: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test --skip-scrape flag skips scraping phase."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_run.return_value = MagicMock(returncode=0)
 
         with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR, "--skip-scrape"]):
             from scripts.ingest import main
             main()
 
-        # Verify Ollama check was called (embed needs it)
-        mock_ollama.assert_called_once()
+        # Verify provider check was called (embed needs it)
+        mock_provider_check.assert_called_once()
 
         # Verify only embed script was called with default paths (no --db flag)
         mock_run.assert_called_once()
@@ -118,7 +118,7 @@ class TestIngestMain:
         self,
         mock_run: MagicMock,
     ) -> None:
-        """Test --skip-embed flag skips embedding phase and Ollama check."""
+        """Test --skip-embed flag skips embedding phase and provider check."""
         mock_run.return_value = MagicMock(returncode=0)
 
         with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR, "--skip-embed"]):
@@ -134,55 +134,55 @@ class TestIngestMain:
             "--output-path", str(RAW_DATA_PATH)
         ]
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.subprocess.run")
     def test_all_authors_default(
         self,
         mock_run: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test that no --author flag processes all configured authors."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_run.return_value = MagicMock(returncode=0)
 
         with patch("sys.argv", ["ingest.py"]):
             from scripts.ingest import main
             main()
 
-        # Verify Ollama check was called once
-        mock_ollama.assert_called_once()
+        # Verify provider check was called once
+        mock_provider_check.assert_called_once()
 
         # Should call scripts twice per author (scrape + embed)
         assert mock_run.call_count == len(INGEST_CONFIGS) * 2
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.subprocess.run")
     def test_single_author(
         self,
         mock_run: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test processing a single author."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_run.return_value = MagicMock(returncode=0)
 
         with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR]):
             from scripts.ingest import main
             main()
 
-        # Verify Ollama check was called
-        mock_ollama.assert_called_once()
+        # Verify provider check was called
+        mock_provider_check.assert_called_once()
 
         # Should call both scripts once
         assert mock_run.call_count == 2
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     def test_invalid_author_exits_with_error(
         self,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test that invalid author exits with error."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
 
         with patch("sys.argv", ["ingest.py", "--author", INVALID_AUTHOR]):
             from scripts.ingest import main
@@ -198,16 +198,16 @@ class TestIngestMain:
                 main()
             assert exc_info.value.code == 1
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.subprocess.run")
     def test_custom_raw_data_path(
         self,
         mock_run: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test using custom raw-dir."""
         custom_raw = "custom/raw"
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_run.return_value = MagicMock(returncode=0)
 
         with patch("sys.argv", [
@@ -233,14 +233,14 @@ class TestIngestMain:
             "--input-path", custom_raw
         ]
 
-    @patch("scripts.ingest.check_ollama_or_exit")
-    def test_ollama_not_available_exits_with_error(
+    @patch("scripts.ingest.check_providers_or_exit")
+    def test_provider_unavailable_exits_with_error(
         self,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
-        """Test that Ollama not available exits with error (when embedding)."""
-        # check_ollama_or_exit handles the error internally and calls sys.exit(1)
-        mock_ollama.side_effect = SystemExit(1)
+        """Test that an unavailable provider exits with error (when embedding)."""
+        # check_providers_or_exit handles the error internally and calls sys.exit(1)
+        mock_provider_check.side_effect = SystemExit(1)
 
         with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR]):
             from scripts.ingest import main
@@ -249,30 +249,30 @@ class TestIngestMain:
             assert exc_info.value.code == 1
 
     @patch("scripts.ingest.subprocess.run")
-    def test_ollama_not_checked_when_skip_embed(
+    def test_providers_not_checked_when_skip_embed(
         self,
         mock_run: MagicMock,
     ) -> None:
-        """Test that Ollama is not checked when --skip-embed is used."""
+        """Test that providers are not checked when --skip-embed is used."""
         mock_run.return_value = MagicMock(returncode=0)
 
-        with patch("scripts.ingest.check_ollama_or_exit") as mock_ollama:
+        with patch("scripts.ingest.check_providers_or_exit") as mock_provider_check:
             with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR, "--skip-embed"]):
                 from scripts.ingest import main
                 main()
 
-            # Ollama check should not be called
-            mock_ollama.assert_not_called()
+            # Provider check should not be called
+            mock_provider_check.assert_not_called()
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.subprocess.run")
     def test_subprocess_error_exits_with_error(
         self,
         mock_run: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test that subprocess.CalledProcessError exits with error."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_run.side_effect = subprocess.CalledProcessError(1, "cmd")
 
         with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR]):
@@ -281,15 +281,15 @@ class TestIngestMain:
                 main()
             assert exc_info.value.code == 1
 
-    @patch("scripts.ingest.check_ollama_or_exit")
+    @patch("scripts.ingest.check_providers_or_exit")
     @patch("scripts.ingest.subprocess.run")
     def test_general_exception_exits_with_error(
         self,
         mock_run: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test that general exception exits with error."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_run.side_effect = Exception("Unexpected error")
 
         with patch("sys.argv", ["ingest.py", "--author", TEST_AUTHOR]):

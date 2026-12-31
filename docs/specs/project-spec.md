@@ -405,7 +405,7 @@ All test development in this plan follows this workflow. In each substep, an "Ad
 ## Step 13: Evaluation harness
 - Follow detail on eval-harness-spec_v3.md.
 
-## Step 14: Mistral provider support
+## ✅ Step 14: Mistral provider support
 - **Goal:** Add the Mistral API as an opt-in chat and embedding provider with pinned models, and stamp the embedding model on the index so a mismatch fails loudly. Ollama stays the default. The Mistral cutover step switches the default and builds the committed index; the Heroku preparation and deploy and domain steps ship exactly that configuration.
 - **Why:** Heroku cannot run Ollama as sidecar, so a public site needs a remote model host. Ollama's public API does not support the embedding and chat models that are currently working best for this application. To access those models from a heroku app, the best option at this point in time is to call them via Mistral's public API. The application has the flexibility to use Ollama locally for development and Mistral's API for production, but it is more desirable that we use the same LLM access pattern for both local development and prod to align those two environments. For example, this allows running of the eval harness on dev with the same parameters that are used in prod. Any regressions related to LLM access and performance will be noticed in the dev environment before pushing to prod.
 - **Design Decisions:**
@@ -460,6 +460,13 @@ All test development in this plan follows this workflow. In each substep, an "Ad
   - Part A
     - Ingestion guards the index: `embed_and_store` refuses at startup to write into an index stamped with a different embedding model or into an unstamped index that already has chunks. This keeps vectors from two models out of one collection. The fix hint points `CHROMA_DB_PATH` at a new directory instead of deleting the current one.
     - Stamp passed explicitly: `embed_and_store` takes the stamp as an argument (like `corpus_version`), so it records the model that did the embedding, not whatever the environment says.
+  - Part B
+    - Response cap applies to both providers (`DEFAULT_MAX_RESPONSE_TOKENS = 1500`), so Ollama and Mistral runs differ only by model. The longest stored eval answer is about 750 tokens.
+    - `langchain-mistralai` pinned to 1.1.x: 1.2.x forces a `langchain-core` upgrade, tracked as "[Deps] Upgrade langchain-core to 1.9 and langchain-mistralai to 1.2" in `BACKLOG.md`.
+    - Chat retries added in our code: `ChatMistralAI` 1.1.x does not retry 429s, so `src/utils/http_retry.py` (`RetryingTransport`) retries 429 and 5xx with bounded backoff. Embeddings already retry.
+    - Mistral embeddings use an offline character tokenizer to avoid downloading a gated HuggingFace tokenizer. It only sizes batches.
+    - Determinism spike: Mistral answers vary between runs despite temperature 0 and a seed, so `test_model_determinism.py` runs only for Ollama. Run the Mistral baseline eval two or three times and use the spread as the noise floor.
+    - Manual validation by the Product Owner passed: with no provider variables, chat runs on Ollama as before; `LLM_PROVIDER=mistral` answers from the Mistral API over the `bge-m3` index; `EMBEDDING_PROVIDER=mistral` fails with an error naming both models; a missing `MISTRAL_API_KEY` fails at startup; `test_mistral_external.py` passes.
 
 ## Step 15: Operational tooling
 - **Goal:** Add the model availability check script and record latency and token usage per eval run. Both are standalone operational improvements that do not change runtime behavior.
@@ -526,14 +533,18 @@ All test development in this plan follows this workflow. In each substep, an "Ad
 
 ### B. App changes before launch
 1. **Review terms (no TDD: reading):** review Mistral's data retention and training terms for API traffic. The result decides whether the notice below is needed.
+   - Confirm whether the Mistral monthly spending limit is a hard stop or only an alert, and set one on the production key. If it only alerts, the app caps below are the only hard bound on spend, so choose their values with that in mind.
 2. **Add tests** (follow the Test Development Workflow)
    - `tests/unit/test_chat_ui.py`: a question over the length cap is rejected with a localized message and never reaches the chain; once the per-session message cap is reached, further questions are refused with a localized message; questions under both caps behave as today.
    - `tests/unit/test_chat_ui.py`, only if user questions are retained or used for training: a one-line data notice renders.
    - `tests/unit/configs/test_config_common.py`: the two cap constants exist and are positive.
-   - The registered-keys check in `tests/unit/i18n/test_messages.py` covers the new refusal and notice message keys in every locale.
+   - `tests/unit/utils/test_http_retry.py`: retries stop once a total wait budget is used up, even if retries remain.
+   - `tests/unit/test_chat_ui.py`: a chat call that still fails after retries (rate limit or server error) shows a localized "busy, try again" message instead of a raw error.
+   - The registered-keys check in `tests/unit/i18n/test_messages.py` covers the new refusal, busy, and notice message keys in every locale.
 3. **Implement**
    - A cap on question length and a per-session message cap in `st.session_state`, beside the response-token cap set in the Mistral provider support step. These bound casual abuse; the provider spend limit is the backstop.
    - Add both cap constants to `src/configs/common.py` and the refusal messages (and the data notice, if needed) through `src/i18n`.
+   - Bound the retry wait for web users: `RetryingTransport` (Mistral provider support step) can wait about 2.5 minutes in total (5 retries, up to 30 seconds each), which is fine for eval runs but too long for someone waiting in the UI. Add a total wait budget to the transport, give the web UI a short one, and keep the full budget for eval runs.
 4. **Check In:** Confirm with the Product Owner.
 
 - **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.

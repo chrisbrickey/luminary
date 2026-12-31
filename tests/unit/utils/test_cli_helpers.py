@@ -7,6 +7,7 @@ import pytest
 
 from src.utils.cli_helpers import (
     check_ollama_or_exit,
+    check_providers_or_exit,
     exit_on_error,
     resolve_authors,
     validate_author,
@@ -107,6 +108,34 @@ class TestCheckOllamaOrExit:
         logger.error.assert_called_once_with("Ollama not running")
         # Should exit with code 1
         mock_exit.assert_called_once_with(1)
+
+
+PROVIDER_ERROR_MESSAGE = "test-provider-unavailable"
+TEST_LOGGER_NAME = "test-cli"
+
+
+def providers_up() -> None:
+    return None
+
+
+def providers_down() -> None:
+    raise RuntimeError(PROVIDER_ERROR_MESSAGE)
+
+
+class TestCheckProvidersOrExit:
+    """Tests for check_providers_or_exit function."""
+
+    def test_returns_normally_when_providers_available(self, caplog: pytest.LogCaptureFixture) -> None:
+        check_providers_or_exit(logging.getLogger(TEST_LOGGER_NAME), check=providers_up)
+
+        assert not caplog.records
+
+    def test_exits_1_and_logs_message_when_provider_unavailable(self, caplog: pytest.LogCaptureFixture) -> None:
+        with pytest.raises(SystemExit) as exc_info:
+            check_providers_or_exit(logging.getLogger(TEST_LOGGER_NAME), check=providers_down)
+
+        assert exc_info.value.code == 1
+        assert [(r.levelname, r.getMessage()) for r in caplog.records] == [("ERROR", PROVIDER_ERROR_MESSAGE)]
 
 
 class TestExitOnError:

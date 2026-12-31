@@ -17,7 +17,7 @@ load_dotenv()
 
 from src.configs.common import RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
-from src.utils.cli_helpers import check_ollama_or_exit, exit_on_error, validate_author
+from src.utils.cli_helpers import check_providers_or_exit, exit_on_error, validate_author
 from src.utils.logging import setup_cli_logging
 
 # Constants
@@ -199,9 +199,9 @@ def main() -> None:
         authors_to_process = [args.author]
         _log_section_header(logger, "COMBINED INGESTION", f"Author: {args.author}")
 
-    # Check Ollama availability (only needed for embedding)
+    # Check provider availability (only needed for embedding)
     if not args.skip_embed:
-        check_ollama_or_exit(logger)
+        check_providers_or_exit(logger)
 
     try:
         for author in authors_to_process:

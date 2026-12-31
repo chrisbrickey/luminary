@@ -59,14 +59,17 @@ Alternatively, you can set the environment variables in the shell. Environment v
 
 An unknown provider value fails at startup with an error listing the valid values.
 
+To opt into Mistral, set `LLM_PROVIDER=mistral` and/or `EMBEDDING_PROVIDER=mistral` and set `MISTRAL_API_KEY`. Leave `LLM_MODEL` and `EMBEDDING_MODEL` unset so each provider uses its pinned default. Switching `EMBEDDING_PROVIDER` needs an index built with that embedding model; querying a mismatched index fails with an error naming both models.
+
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `LLM_PROVIDER` | Chat provider. Valid: `ollama` | `ollama` |
-| `EMBEDDING_PROVIDER` | Embedding provider. Valid: `ollama` | `ollama` |
-| `LLM_MODEL` | Chat model name | `mistral` |
-| `EMBEDDING_MODEL` | Embedding model name | `bge-m3` |
+| `LLM_PROVIDER` | Chat provider. Valid: `ollama`, `mistral` | `ollama` |
+| `EMBEDDING_PROVIDER` | Embedding provider. Valid: `ollama`, `mistral` | `ollama` |
+| `LLM_MODEL` | Chat model name; overrides the provider default | Ollama: `mistral`; Mistral: `mistral-small-2603` |
+| `EMBEDDING_MODEL` | Embedding model name; overrides the provider default | Ollama: `bge-m3`; Mistral: `mistral-embed-2312` |
 | `OLLAMA_HOST` | Ollama base URL for chat, embeddings, and the health check | `http://localhost:11434` |
 | `OLLAMA_API_KEY` | Optional bearer token sent to the Ollama host | unset |
+| `MISTRAL_API_KEY` | Mistral API key; required when either provider is `mistral` | unset |
 
 
 ### 4. Run the ingestion pipeline

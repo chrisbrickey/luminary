@@ -28,7 +28,7 @@ from src.schemas import ChatResponse
 from src.utils.formatting import format_sources
 from src.utils.language import detect_language
 from src.utils.logging import setup_cli_logging
-from src.utils.ollama_health import check_ollama_available
+from src.utils.provider_check import check_providers_available
 
 
 def format_chunks_output(response: ChatResponse) -> str:
@@ -69,7 +69,7 @@ def run_interactive_chat(
 
     Raises:
         ValueError: If author is not registered
-        RuntimeError: If Ollama is not available
+        RuntimeError: If a configured provider is not available
     """
     # Setup logging
     logger = setup_cli_logging(verbose=verbose)
@@ -83,9 +83,9 @@ def run_interactive_chat(
     logging.getLogger("openai").setLevel(logging.WARNING)
     logging.getLogger("anthropic").setLevel(logging.WARNING)
 
-    # Check Ollama availability
-    logger.debug("Checking Ollama availability...")
-    check_ollama_available()
+    # Check provider availability
+    logger.debug("Checking provider availability...")
+    check_providers_available()
 
     # Build the chain
     logger.debug(f"Loading chain for author: {author}")

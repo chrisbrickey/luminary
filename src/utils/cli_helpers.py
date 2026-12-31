@@ -6,9 +6,11 @@ reducing code duplication and standardizing patterns.
 
 import logging
 import sys
+from collections.abc import Callable
 
 from src.configs.loader_configs import INGEST_CONFIGS
 from src.utils.ollama_health import check_ollama_available
+from src.utils.provider_check import check_providers_available
 
 
 def validate_author(author: str) -> None:
@@ -67,6 +69,16 @@ def check_ollama_or_exit(logger: logging.Logger) -> None:
     """
     try:
         check_ollama_available()
+    except RuntimeError as e:
+        logger.error(str(e))
+        sys.exit(1)
+        return  # For testing when sys.exit is mocked
+
+
+def check_providers_or_exit(logger: logging.Logger, check: Callable[[], None] = check_providers_available) -> None:
+    """Check the configured providers are available; log and exit 1 if not."""
+    try:
+        check()
     except RuntimeError as e:
         logger.error(str(e))
         sys.exit(1)
