@@ -9,6 +9,9 @@ use the configs and error handling is tested at that level.
 
 from pathlib import Path
 
+import pytest
+
+from src.configs import common
 from src.configs.common import (
     CORPUS_MANIFEST_PATH,
     RAW_DATA_PATH,
@@ -19,17 +22,32 @@ from src.configs.common import (
     VECTOR_DB_PATH,
 )
 
+DEFAULT_VECTOR_DB_PATH = Path("data/chroma_db")
+CUSTOM_VECTOR_DB_PATH = "test-indexes/test-db"
+
 
 def test_vector_db_path_is_path_instance() -> None:
     """Test that VECTOR_DB_PATH is a Path instance."""
     assert isinstance(VECTOR_DB_PATH, Path)
 
 
-def test_vector_db_path_points_to_chroma_db() -> None:
-    """Test that VECTOR_DB_PATH points to data/chroma_db."""
-    assert VECTOR_DB_PATH == Path("data/chroma_db")
-    assert VECTOR_DB_PATH.name == "chroma_db"
-    assert VECTOR_DB_PATH.parent == Path("data")
+@pytest.mark.parametrize("raw", ["", "   "], ids=["empty", "whitespace"])
+def test_blank_chroma_db_path_falls_back_to_default(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    monkeypatch.setenv("CHROMA_DB_PATH", raw)
+
+    assert common.get_vector_db_path() == DEFAULT_VECTOR_DB_PATH
+
+
+def test_unset_chroma_db_path_falls_back_to_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CHROMA_DB_PATH", raising=False)
+
+    assert common.get_vector_db_path() == DEFAULT_VECTOR_DB_PATH
+
+
+def test_chroma_db_path_override_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CHROMA_DB_PATH", f" {CUSTOM_VECTOR_DB_PATH} ")
+
+    assert common.get_vector_db_path() == Path(CUSTOM_VECTOR_DB_PATH)
 
 
 def test_raw_data_path_is_tracked_corpus_directory() -> None:
