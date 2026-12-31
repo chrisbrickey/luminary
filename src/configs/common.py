@@ -9,9 +9,12 @@ RAW_DATA_PATH = Path("corpus/raw")
 # Hash manifest pinning the raw documents
 CORPUS_MANIFEST_PATH = Path("corpus/manifest.json")
 
-# Vector database path; Configured per environment via CHROMA_DB_PATH env var
-# Defaults to "data/chroma_db" for local development
-VECTOR_DB_PATH = Path(os.getenv("CHROMA_DB_PATH", "data/chroma_db"))
+def get_vector_db_path() -> Path:
+    """Return the vector database path using env variable CHROMA_DB_PATH.
+    A blank value falls back to data/chroma_db for local development."""
+    return Path(os.getenv("CHROMA_DB_PATH", "").strip() or "data/chroma_db")
+
+VECTOR_DB_PATH = get_vector_db_path()
 
 # Default embedding model for vector store operations
 # Initial embedding model was nomic-embed-text (768 dimemnsions).
