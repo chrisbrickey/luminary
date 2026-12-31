@@ -1,13 +1,21 @@
 """Unit tests for retriever wrapper"""
 
+import logging
 from pathlib import Path
+from typing import Callable
 
 import pytest
 from langchain_core.documents import Document
 
 from src.vectorstores.chroma import embed_and_store
 from src.vectorstores.retriever import build_retriever
-from tests.conftest import FakeEmbeddings
+from tests.conftest import (
+    CONFIGURED_EMBEDDING_PROVIDER,
+    OTHER_EMBEDDING_MODEL,
+    TEST_EMBEDDING_MODEL,
+    UNCONFIGURED_EMBEDDING_PROVIDER,
+    FakeEmbeddings,
+)
 
 AUTHOR_1 = "voltaire"
 AUTHOR_2 = "gouges"
@@ -210,3 +218,71 @@ def test_build_retriever_persist_dir_as_string(fixture_db_dir: Path) -> None:
     # Should work the same as with Path
     results = retriever.invoke("test")
     assert len(results) > 0
+
+
+ConfigureEnv = Callable[[str, str], None]
+RETRIEVER_LOGGER = "src.vectorstores.retriever"
+
+
+def _build_stamped_index(chunks: list[Document], provider: str, model: str) -> None:
+    from src.vectorstores.embedding_stamp import EmbeddingStamp
+
+    embed_and_store(
+        chunks=chunks,
+        embeddings=FakeEmbeddings(),
+        embedding_stamp=EmbeddingStamp(provider=provider, model=model),
+    )
+
+
+class TestRetrieverEmbeddingStampCheck:
+    def test_different_configured_model_fails_naming_both_models(
+        self, test_db_path: Path, sample_index_chunks: list[Document], configure_embedding_env: ConfigureEnv
+    ) -> None:
+        from src.vectorstores.embedding_stamp import IndexEmbeddingMismatchError
+
+        _build_stamped_index(sample_index_chunks, CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+        configure_embedding_env(CONFIGURED_EMBEDDING_PROVIDER, OTHER_EMBEDDING_MODEL)
+
+        with pytest.raises(IndexEmbeddingMismatchError) as exc_info:
+            build_retriever(embeddings=FakeEmbeddings())
+
+        message = str(exc_info.value)
+        assert TEST_EMBEDDING_MODEL in message
+        assert OTHER_EMBEDDING_MODEL in message
+
+    def test_different_configured_provider_fails(
+        self, test_db_path: Path, sample_index_chunks: list[Document], configure_embedding_env: ConfigureEnv
+    ) -> None:
+        from src.vectorstores.embedding_stamp import IndexEmbeddingMismatchError
+
+        _build_stamped_index(sample_index_chunks, UNCONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+        configure_embedding_env(CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+
+        with pytest.raises(IndexEmbeddingMismatchError, match=UNCONFIGURED_EMBEDDING_PROVIDER):
+            build_retriever(embeddings=FakeEmbeddings())
+
+    def test_matching_stamp_returns_results(
+        self, test_db_path: Path, sample_index_chunks: list[Document], configure_embedding_env: ConfigureEnv
+    ) -> None:
+        _build_stamped_index(sample_index_chunks, CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+        configure_embedding_env(CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+
+        results = build_retriever(embeddings=FakeEmbeddings()).invoke("sample-text")
+
+        assert len(results) > 0
+
+    def test_unstamped_index_logs_a_warning_and_still_returns_results(
+        self,
+        test_db_path: Path,
+        sample_index_chunks: list[Document],
+        configure_embedding_env: ConfigureEnv,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        embed_and_store(chunks=sample_index_chunks, embeddings=FakeEmbeddings())
+        configure_embedding_env(CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+
+        with caplog.at_level(logging.WARNING, logger=RETRIEVER_LOGGER):
+            results = build_retriever(embeddings=FakeEmbeddings()).invoke("sample-text")
+
+        assert len(results) > 0
+        assert any(r.levelno == logging.WARNING and r.name == RETRIEVER_LOGGER for r in caplog.records)

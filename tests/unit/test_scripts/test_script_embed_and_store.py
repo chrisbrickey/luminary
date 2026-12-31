@@ -1,7 +1,8 @@
 """Unit tests for scripts/embed_and_store.py."""
 
+import logging
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -16,6 +17,14 @@ from src.utils.corpus_manifest import (
     compute_corpus_version,
     load_manifest,
     write_manifest,
+)
+from src.vectorstores.chroma import embed_and_store
+from src.vectorstores.embedding_stamp import EmbeddingStamp
+from tests.conftest import (
+    CONFIGURED_EMBEDDING_PROVIDER,
+    OTHER_EMBEDDING_MODEL,
+    TEST_EMBEDDING_MODEL,
+    FakeEmbeddings,
 )
 
 # Test constants
@@ -100,6 +109,12 @@ def sample_chunks() -> list[Document]:
             }
         ),
     ]
+
+
+@pytest.fixture(autouse=True)
+def _isolated_index(test_db_path: Path) -> Path:
+    """Keep every test away from the real index directory."""
+    return test_db_path
 
 
 class TestEmbedAndStoreMain:
@@ -307,6 +322,40 @@ class TestEmbedAndStoreMain:
             assert exc_info.value.code == 1
 
 
+class TestEmbedAndStoreMainEmbeddingStamp:
+    """main() refuses a mismatched index before doing any work."""
+
+    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_mismatched_index_exits_before_loading_without_traceback(
+        self,
+        mock_load: MagicMock,
+        mock_ollama: MagicMock,
+        sample_index_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
+        configure_embedding_env: Callable[[str, str], None],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        embed_and_store(
+            chunks=sample_index_chunks,
+            embeddings=FakeEmbeddings(),
+            embedding_stamp=EmbeddingStamp(provider=CONFIGURED_EMBEDDING_PROVIDER, model=TEST_EMBEDDING_MODEL),
+        )
+        configure_embedding_env(CONFIGURED_EMBEDDING_PROVIDER, OTHER_EMBEDDING_MODEL)
+
+        with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
+            from scripts.embed_and_store import main
+            with pytest.raises(SystemExit) as exc_info:
+                main()
+
+        err = capsys.readouterr().err
+        assert exc_info.value.code == 1
+        assert TEST_EMBEDDING_MODEL in err
+        assert OTHER_EMBEDDING_MODEL in err
+        assert "Traceback" not in err
+        mock_load.assert_not_called()
+
+
 class TestEmbedAndStoreMainCorpusPin:
     """main() refuses a drifted or unpinned corpus."""
 
@@ -512,6 +561,54 @@ class TestEmbedAuthorStampsCorpusVersion:
 
         expected = compute_corpus_version(load_manifest(pinned_corpus.manifest_path))
         assert mock_embed.call_args.kwargs["corpus_version"] == expected
+
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.chunk_documents")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_embed_receives_the_configured_embedding_stamp(
+        self,
+        mock_load: MagicMock,
+        mock_chunk: MagicMock,
+        mock_embed: MagicMock,
+        sample_documents: list[Document],
+        sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
+        configure_embedding_env: Callable[[str, str], None],
+    ) -> None:
+        mock_load.return_value = sample_documents
+        mock_chunk.return_value = sample_chunks
+        configure_embedding_env(CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+
+        from scripts.embed_and_store import embed_author
+        embed_author(TEST_AUTHOR, str(pinned_corpus.raw_path), MagicMock(), manifest_path=pinned_corpus.manifest_path)
+
+        expected = EmbeddingStamp(provider=CONFIGURED_EMBEDDING_PROVIDER, model=TEST_EMBEDDING_MODEL)
+        assert mock_embed.call_args.kwargs["embedding_stamp"] == expected
+
+    @patch("scripts.embed_and_store.embed_and_store")
+    @patch("scripts.embed_and_store.chunk_documents")
+    @patch("scripts.embed_and_store.load_documents_from_disk")
+    def test_output_reports_the_embedding_stamp(
+        self,
+        mock_load: MagicMock,
+        mock_chunk: MagicMock,
+        mock_embed: MagicMock,
+        sample_documents: list[Document],
+        sample_chunks: list[Document],
+        pinned_corpus: PinnedCorpus,
+        configure_embedding_env: Callable[[str, str], None],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        mock_load.return_value = sample_documents
+        mock_chunk.return_value = sample_chunks
+        configure_embedding_env(CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL)
+        test_logger = logging.getLogger("test-embed-script")
+
+        from scripts.embed_and_store import embed_author
+        with caplog.at_level(logging.INFO, logger=test_logger.name):
+            embed_author(TEST_AUTHOR, str(pinned_corpus.raw_path), test_logger, manifest_path=pinned_corpus.manifest_path)
+
+        assert f"{CONFIGURED_EMBEDDING_PROVIDER}/{TEST_EMBEDDING_MODEL}" in caplog.text
 
     @patch("scripts.embed_and_store.embed_and_store")
     @patch("scripts.embed_and_store.chunk_documents")

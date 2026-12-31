@@ -412,6 +412,7 @@ All test development in this plan follows this workflow. In each substep, an "Ad
   - **Provider:** Mistral API, keeping the Mistral model family with one provider and one key. Ollama Cloud failed its spike (below). Self-hosted Ollama on an EC2 GPU is iced as "[Infra] Host Ollama on an EC2 GPU instance" in `BACKLOG.md`.
   - **Reference configuration:** Mistral is the code default when no environment variables are set, so local development and production run the same models. Ollama stays available as an opt-in offline option and is not routinely evaluated. The default switch happens in the Mistral cutover step, not here.
   - **Pinned models:** `mistral-small-2603` (chat) and `mistral-embed-2312` (embeddings). Never the `-latest` aliases: a repointed embedding alias would embed questions with a different model than the index and silently return wrong chunks, and a repointed chat alias would make eval runs incomparable. A pinned model that is retired fails loudly, and an upgrade is a deliberate change backed by an eval run.
+  -** Stamp check scope:** compares (to prevent drift) the embedding model used to produce the current corpus embeddings to the embedding model name configured in the code for vectorization of user prompts. This check intentionally does not look at the model that is actually served from the provider (e.g., Ollama, Mistral API) to prevent brittleness in production. This is an explicit tradeoff. If the LLM provider quietly updates a model, renames it, or adds a new model alias, luminary tolerates that change. The quality of outputs might be slightly different from what is measured in evals, but that is preferable to crashing the app in production. The real risk in production is the retirement of a model. Subsequent steps in this spec add tooling to mitigate that risk.
   - **Index ships in git:** the built Mistral index is committed, so the deployed index is exactly the evaluated one. Building it during deploy would call the API on every deploy and could differ from what was evaluated.
   - **Eval tracking:** one golden dataset for all configurations. Baselines are compared only between runs whose snapshots share chat model, embedding model, and corpus version.
   - **Cost control:** a monthly spending limit on each Mistral key (set on `luminary-local`; hard stop versus alert not verified), plus the app caps added in the Heroku preparation step.
@@ -456,6 +457,9 @@ All test development in this plan follows this workflow. In each substep, an "Ad
 8. **Check In:** Confirm with the Product Owner.
 
 - **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
+  - Part A
+    - Ingestion guards the index: `embed_and_store` refuses at startup to write into an index stamped with a different embedding model or into an unstamped index that already has chunks. This keeps vectors from two models out of one collection. The fix hint points `CHROMA_DB_PATH` at a new directory instead of deleting the current one.
+    - Stamp passed explicitly: `embed_and_store` takes the stamp as an argument (like `corpus_version`), so it records the model that did the embedding, not whatever the environment says.
 
 ## Step 15: Operational tooling
 - **Goal:** Add the model availability check script and record latency and token usage per eval run. Both are standalone operational improvements that do not change runtime behavior.
@@ -492,6 +496,7 @@ All test development in this plan follows this workflow. In each substep, an "Ad
    - `tests/unit/configs/test_provider_config.py`: with no env vars the provider is `mistral` and the models are `mistral-small-2603` and `mistral-embed-2312`.
    - `tests/unit/configs/test_config_vectorstore.py`: the default `CHROMA_DB_PATH` is `indexes/mistral-embed-2312/`.
    - `tests/integration/eval/test_golden_dataset_integration.py`: every `expected_chunk_ids` entry in the latest golden dataset exists in the committed Mistral index. This reads the real index, so it stays red until the index is built.
+   - `tests/integration/test_committed_index_stamp.py`: with no env vars, the embedding stamp on the committed index equals `configured_embedding_stamp()`. A change to the default embedding model without a rebuild then fails the suite instead of production. This reads the real index, so it stays red until the index is built.
 2. **Build the index and switch the default**
    - Build the Mistral index into a clean, empty tracked directory, `indexes/mistral-embed-2312/`. In the same change, make Mistral the default provider for chat and embeddings and make that directory the default `CHROMA_DB_PATH`, so the default embedding model and the default index always match. The Ollama index stays at the gitignored `data/chroma_db/` and is selected with `CHROMA_DB_PATH` when using Ollama. Commit the Mistral index.
    - Chunk ids derive from position, not the embedding model, so the golden dataset's `expected_chunk_ids` should stay valid; the integration test above proves it.
@@ -540,7 +545,7 @@ All test development in this plan follows this workflow. In each substep, an "Ad
 ### A. Deploy on the Heroku URL (no TDD: infrastructure and operations, verified against the live site)
 - Keys live only in Heroku config vars (`heroku config:set`); `.env` is local only and never deployed. Use a separate production key named `luminary-heroku-prod` on console.mistral.ai, with its own spending limit, so either key can be revoked or rotated without breaking the other. Both are stored as `MISTRAL_API_KEY`.
 - Use a paid dyno (no sleeping, managed TLS).
-- Write a short runbook covering deploy, redeploy, running `scripts/check_models.py`, re-embedding after a model change (rebuild index, eval, commit, redeploy), key rotation, and checking spend.
+- Write a short runbook covering deploy, redeploy, running the full suite (`uv run pytest`) and `scripts/check_models.py` before every deploy (there is no CI, so this is what catches a committed index whose stamp no longer matches the default model), re-embedding after a model change (rebuild index, eval, commit, redeploy), key rotation, and checking spend.
 - **Verify:** the `herokuapp.com` URL serves the chat UI with working retrieval and citations in English and French; the deployed index's stamped corpus version and embedding model match the Mistral baseline eval run; no key is committed.
 - **Check In:** Confirm with the Product Owner.
 

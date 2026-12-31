@@ -7,7 +7,7 @@ import pytest
 from langchain_core.documents import Document
 
 from src.vectorstores.chroma import embed_and_store
-from tests.conftest import FakeEmbeddings
+from tests.conftest import CONFIGURED_EMBEDDING_PROVIDER, TEST_EMBEDDING_MODEL, FakeEmbeddings
 
 STAMP_KEY = "corpus_version"
 VERSION_OLD = "aaaaaaaaaaaa"
@@ -69,6 +69,20 @@ class TestEmbedAndStoreStamping:
         _build(sample_index_chunks, VERSION_NEW)
 
         assert read_collection_metadata(test_db_path)[STAMP_KEY] == VERSION_NEW
+
+    def test_fresh_collection_carries_embedding_provider_and_model_next_to_corpus_version(
+        self, test_db_path: Path, sample_index_chunks: list[Document], read_collection_metadata: ReadMeta
+    ) -> None:
+        from src.vectorstores.embedding_stamp import EmbeddingStamp
+
+        stamp = EmbeddingStamp(provider=CONFIGURED_EMBEDDING_PROVIDER, model=TEST_EMBEDDING_MODEL)
+
+        _build(sample_index_chunks, VERSION_OLD, embedding_stamp=stamp)
+
+        metadata = read_collection_metadata(test_db_path)
+        assert metadata[STAMP_KEY] == VERSION_OLD
+        assert metadata["embedding_provider"] == CONFIGURED_EMBEDDING_PROVIDER
+        assert metadata["embedding_model"] == TEST_EMBEDDING_MODEL
 
     def test_existing_collection_metadata_is_preserved(
         self, test_db_path: Path, sample_index_chunks: list[Document], read_collection_metadata: ReadMeta
