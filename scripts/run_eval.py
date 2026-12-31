@@ -40,7 +40,7 @@ from src.configs.eval import DEFAULT_EVAL_ARTIFACTS_PATH, DEFAULT_GOLDEN_DATASET
 from src.eval.runner import run_eval
 from src.eval.utils import discover_latest_golden_dataset, load_golden_dataset, save_eval_run
 from src.schemas.eval import EvalRun, GoldenDataset
-from src.utils.cli_helpers import check_ollama_or_exit
+from src.utils.cli_helpers import check_providers_or_exit
 from src.utils.logging import setup_cli_logging
 from src.vectorstores.corpus_stamp import IndexCorpusMismatchError, verify_index_corpus_version
 
@@ -226,7 +226,7 @@ def main() -> None:
     Workflow:
     - Parse command-line arguments
     - Setup logging (debug if --verbose)
-    - Check Ollama availability
+    - Check provider availability
     - Load or discover golden dataset
     - Build chains for each author in the dataset
     - Run evaluation (by calling the eval runner)
@@ -235,7 +235,7 @@ def main() -> None:
 
     Exit codes:
     - 0: Success
-    - 1: Error (Ollama unavailable, dataset not found, etc.)
+    - 1: Error (provider unavailable, dataset not found, etc.)
     """
     # Parse command-line arguments
     parser = argparse.ArgumentParser(
@@ -282,10 +282,10 @@ def main() -> None:
     if args.verbose:
         logger.debug("Verbose logging enabled")
 
-    # Check Ollama availability
-    logger.info("Checking Ollama availability...")
-    check_ollama_or_exit(logger)
-    logger.info("✓ Ollama is running")
+    # Check provider availability
+    logger.info("Checking provider availability...")
+    check_providers_or_exit(logger)
+    logger.info("✓ Providers are available")
 
     # Load or discover golden dataset
     try:

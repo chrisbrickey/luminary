@@ -120,12 +120,12 @@ class TestRunInteractiveChat:
     """Test run_interactive_chat() function."""
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_welcome_text_displays(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -134,7 +134,7 @@ class TestRunInteractiveChat:
         from scripts.chat import run_interactive_chat
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_build_chain.return_value = mock_chain
         mock_input.side_effect = ["quit"]
@@ -155,12 +155,12 @@ class TestRunInteractiveChat:
         assert "Type 'quit' or press Ctrl+C to exit." in captured.out
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_user_prompt_is_localized(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         test_db_path: Path,
     ) -> None:
@@ -168,7 +168,7 @@ class TestRunInteractiveChat:
         from scripts.chat import run_interactive_chat
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_build_chain.return_value = mock_chain
         mock_input.side_effect = ["quit"]
@@ -184,12 +184,12 @@ class TestRunInteractiveChat:
         mock_input.assert_called_with("You: ")
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_author_prompt_is_capitalized_name(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -198,7 +198,7 @@ class TestRunInteractiveChat:
         from scripts.chat import run_interactive_chat
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_chain.invoke.return_value = create_mock_response()
         mock_build_chain.return_value = mock_chain
@@ -220,12 +220,12 @@ class TestRunInteractiveChat:
 
     @patch("scripts.chat.detect_language")
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_basic_question_answer_flow(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         mock_detect: MagicMock,
     ) -> None:
@@ -233,7 +233,7 @@ class TestRunInteractiveChat:
         from scripts.chat import run_interactive_chat
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_detect.return_value = FRENCH_ISO_CODE
         mock_chain = MagicMock()
         mock_chain.invoke.return_value = create_mock_response(language=FRENCH_ISO_CODE)
@@ -247,8 +247,8 @@ class TestRunInteractiveChat:
             verbose=False,
         )
 
-        # Verify Ollama check
-        mock_ollama.assert_called_once()
+        # Verify provider check
+        mock_provider_check.assert_called_once()
 
         # Verify chain built with correct params
         mock_build_chain.assert_called_once_with(author=TEST_AUTHOR)
@@ -262,12 +262,12 @@ class TestRunInteractiveChat:
         )
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_show_chunks_flag(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -277,7 +277,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_chain.invoke.return_value = create_mock_response()
         mock_build_chain.return_value = mock_chain
@@ -299,12 +299,12 @@ class TestRunInteractiveChat:
         assert TEST_CONTEXTS[0] in captured.out
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_chunks_not_shown_by_default(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -314,7 +314,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_chain.invoke.return_value = create_mock_response()
         mock_build_chain.return_value = mock_chain
@@ -335,12 +335,12 @@ class TestRunInteractiveChat:
 
     @patch("scripts.chat.detect_language")
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_chunk_ids_not_in_response_output(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         mock_detect: MagicMock,
         capsys: pytest.CaptureFixture[str],
@@ -351,7 +351,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks with response that should NOT contain chunk IDs
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_detect.return_value = ENGLISH_ISO_CODE  # Pins the footer to the English label
         mock_chain = MagicMock()
         mock_chain.invoke.return_value = create_mock_response()
@@ -380,12 +380,12 @@ class TestRunInteractiveChat:
 
     @patch("scripts.chat.detect_language")
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_sources_always_displayed(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         mock_detect: MagicMock,
         capsys: pytest.CaptureFixture[str],
@@ -396,7 +396,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_detect.return_value = ENGLISH_ISO_CODE  # Detect English
         mock_chain = MagicMock()
         # Response language matches detected language
@@ -426,12 +426,12 @@ class TestRunInteractiveChat:
         assert sources_section.count(TEST_SOURCE_TITLE) == 1, "Duplicate source should be collapsed into one bullet"
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_quit_command_exits(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -441,7 +441,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_build_chain.return_value = mock_chain
         mock_input.side_effect = ["quit"]
@@ -461,12 +461,12 @@ class TestRunInteractiveChat:
         assert "Au revoir - Condorcet" in captured.out
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_keyboard_interrupt_exits(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -476,7 +476,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_build_chain.return_value = mock_chain
         mock_input.side_effect = KeyboardInterrupt()
@@ -496,12 +496,12 @@ class TestRunInteractiveChat:
         assert "Au revoir - Condorcet" in captured.out
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_eof_error_exits(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -511,7 +511,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_build_chain.return_value = mock_chain
         mock_input.side_effect = EOFError()
@@ -531,12 +531,12 @@ class TestRunInteractiveChat:
         assert "Au revoir - Condorcet" in captured.out
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_empty_question_skipped(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         test_db_path: Path,
     ) -> None:
@@ -545,7 +545,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_build_chain.return_value = mock_chain
         mock_input.side_effect = ["", "   ", "quit"]
@@ -562,12 +562,12 @@ class TestRunInteractiveChat:
 
     @patch("scripts.chat.detect_language")
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_multiple_questions(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         mock_detect: MagicMock,
     ) -> None:
@@ -575,7 +575,7 @@ class TestRunInteractiveChat:
         from scripts.chat import run_interactive_chat
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_detect.return_value = ENGLISH_ISO_CODE
         mock_chain = MagicMock()
         mock_chain.invoke.return_value = create_mock_response(language=ENGLISH_ISO_CODE)
@@ -605,21 +605,21 @@ class TestRunInteractiveChat:
         )
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
-    def test_ollama_check_called(
+    def test_provider_check_called(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         test_db_path: Path,
     ) -> None:
-        """Test that Ollama availability is checked."""
+        """Test that provider availability is checked."""
         from scripts.chat import run_interactive_chat
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_build_chain.return_value = mock_chain
         mock_input.side_effect = ["quit"]
@@ -631,24 +631,24 @@ class TestRunInteractiveChat:
             verbose=False,
         )
 
-        # Verify Ollama check was called
-        mock_ollama.assert_called_once()
+        # Verify provider check was called
+        mock_provider_check.assert_called_once()
 
-    @patch("scripts.chat.check_ollama_available")
-    def test_ollama_not_available_raises(
+    @patch("scripts.chat.check_providers_available")
+    def test_provider_unavailable_raises(
         self,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         test_db_path: Path,
     ) -> None:
-        """Test that RuntimeError is raised if Ollama not available."""
+        """Test that RuntimeError is raised if a provider is not available."""
         from scripts.chat import run_interactive_chat
 
 
         # Setup mock to raise
-        mock_ollama.side_effect = RuntimeError("Ollama is not running")
+        mock_provider_check.side_effect = RuntimeError("provider not available")
 
         # Run - should raise
-        with pytest.raises(RuntimeError, match="Ollama is not running"):
+        with pytest.raises(RuntimeError, match="provider not available"):
             run_interactive_chat(
                 author=TEST_AUTHOR,
                 show_chunks=False,
@@ -656,12 +656,12 @@ class TestRunInteractiveChat:
             )
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_invalid_author_raises(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         test_db_path: Path,
     ) -> None:
@@ -670,7 +670,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_build_chain.side_effect = ValueError("Unknown author")
         mock_input.side_effect = ["quit"]
 
@@ -683,12 +683,12 @@ class TestRunInteractiveChat:
             )
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_chain_error_continues_loop(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -698,7 +698,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_chain.invoke.side_effect = [
             Exception("Chain error"),
@@ -722,12 +722,12 @@ class TestRunInteractiveChat:
         assert mock_chain.invoke.call_count == 2
 
     @patch("scripts.chat.build_chain")
-    @patch("scripts.chat.check_ollama_available")
+    @patch("scripts.chat.check_providers_available")
     @patch("builtins.input")
     def test_verbose_flag_enables_debug_logging(
         self,
         mock_input: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         mock_build_chain: MagicMock,
         capsys: pytest.CaptureFixture[str],
         test_db_path: Path,
@@ -737,7 +737,7 @@ class TestRunInteractiveChat:
 
 
         # Setup mocks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_chain = MagicMock()
         mock_chain.invoke.return_value = create_mock_response()
         mock_build_chain.return_value = mock_chain

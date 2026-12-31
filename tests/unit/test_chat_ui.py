@@ -91,11 +91,11 @@ def test_initialize_session_state_existing(mock_st: Mock) -> None:
 # --- Test chain rebuilding ---
 
 
-@patch("chat_ui.check_ollama_available")
+@patch("chat_ui.check_providers_available")
 @patch("chat_ui.build_chain")
 @patch("chat_ui.st")
 def test_initialize_or_rebuild_chain_first_time(
-    mock_st: Mock, mock_build_chain: Mock, mock_check_ollama: Mock
+    mock_st: Mock, mock_build_chain: Mock, mock_check_providers: Mock
 ) -> None:
     """Test chain is built on first call with default configs."""
     mock_st.session_state = SessionStateMock(
@@ -110,16 +110,16 @@ def test_initialize_or_rebuild_chain_first_time(
 
     initialize_or_rebuild_chain(DEFAULT_TEST_AUTHOR)
 
-    mock_check_ollama.assert_called_once()
+    mock_check_providers.assert_called_once()
     mock_build_chain.assert_called_once_with(author=DEFAULT_TEST_AUTHOR)
     assert mock_st.session_state["chain"] == mock_chain
 
 
-@patch("chat_ui.check_ollama_available")
+@patch("chat_ui.check_providers_available")
 @patch("chat_ui.build_chain")
 @patch("chat_ui.st")
 def test_initialize_or_rebuild_chain_author_changed(
-    mock_st: Mock, mock_build_chain: Mock, mock_check_ollama: Mock
+    mock_st: Mock, mock_build_chain: Mock, mock_check_providers: Mock
 ) -> None:
     """Test chain is rebuilt when author changes."""
     old_chain = Mock()
@@ -135,7 +135,7 @@ def test_initialize_or_rebuild_chain_author_changed(
 
     initialize_or_rebuild_chain(SECOND_TEST_AUTHOR)
 
-    mock_check_ollama.assert_called_once()
+    mock_check_providers.assert_called_once()
     mock_build_chain.assert_called_once_with(author=SECOND_TEST_AUTHOR)
     assert mock_st.session_state["chain"] == new_chain
     assert mock_st.session_state["current_author"] == SECOND_TEST_AUTHOR
@@ -143,11 +143,11 @@ def test_initialize_or_rebuild_chain_author_changed(
     assert mock_st.session_state["messages"] == []
 
 
-@patch("chat_ui.check_ollama_available")
+@patch("chat_ui.check_providers_available")
 @patch("chat_ui.build_chain")
 @patch("chat_ui.st")
 def test_initialize_or_rebuild_chain_no_change(
-    mock_st: Mock, mock_build_chain: Mock, mock_check_ollama: Mock
+    mock_st: Mock, mock_build_chain: Mock, mock_check_providers: Mock
 ) -> None:
     """Test chain is not rebuilt when default configs remain unchanged."""
     existing_chain = Mock()
@@ -162,18 +162,18 @@ def test_initialize_or_rebuild_chain_no_change(
     initialize_or_rebuild_chain(DEFAULT_TEST_AUTHOR)
 
     # Should not rebuild
-    mock_check_ollama.assert_not_called()
+    mock_check_providers.assert_not_called()
     mock_build_chain.assert_not_called()
     assert mock_st.session_state["chain"] == existing_chain
     # Messages should be preserved
     assert len(mock_st.session_state["messages"]) == 1
 
 
-@patch("chat_ui.check_ollama_available")
+@patch("chat_ui.check_providers_available")
 @patch("chat_ui.build_chain")
 @patch("chat_ui.st")
 def test_rebuild_chain_value_error(
-    mock_st: Mock, mock_build_chain: Mock, mock_check_ollama: Mock
+    mock_st: Mock, mock_build_chain: Mock, mock_check_providers: Mock
 ) -> None:
     """Test chain rebuild handles ValueError from build_chain."""
     mock_st.session_state = SessionStateMock(
@@ -193,13 +193,13 @@ def test_rebuild_chain_value_error(
     assert mock_st.session_state["chain"] is None
 
 
-@patch("chat_ui.check_ollama_available")
+@patch("chat_ui.check_providers_available")
 @patch("chat_ui.build_chain")
 @patch("chat_ui.st")
 def test_rebuild_chain_runtime_error(
-    mock_st: Mock, mock_build_chain: Mock, mock_check_ollama: Mock
+    mock_st: Mock, mock_build_chain: Mock, mock_check_providers: Mock
 ) -> None:
-    """Test chain rebuild handles RuntimeError from check_ollama_available."""
+    """Test chain rebuild handles RuntimeError from check_providers_available."""
     mock_st.session_state = SessionStateMock(
         {
             "chain": None,
@@ -208,20 +208,20 @@ def test_rebuild_chain_runtime_error(
         }
     )
     mock_st.error = Mock()
-    mock_check_ollama.side_effect = RuntimeError("Ollama not running")
+    mock_check_providers.side_effect = RuntimeError("provider not available")
 
     initialize_or_rebuild_chain(DEFAULT_TEST_AUTHOR)
 
     mock_st.error.assert_called_once()
-    assert "Ollama error" in mock_st.error.call_args[0][0]
+    assert "Provider error" in mock_st.error.call_args[0][0]
     assert mock_st.session_state["chain"] is None
 
 
-@patch("chat_ui.check_ollama_available")
+@patch("chat_ui.check_providers_available")
 @patch("chat_ui.build_chain")
 @patch("chat_ui.st")
 def test_rebuild_chain_unexpected_error(
-    mock_st: Mock, mock_build_chain: Mock, mock_check_ollama: Mock
+    mock_st: Mock, mock_build_chain: Mock, mock_check_providers: Mock
 ) -> None:
     """Test chain rebuild handles unexpected exceptions."""
     mock_st.session_state = SessionStateMock(

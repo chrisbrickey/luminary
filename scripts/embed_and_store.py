@@ -18,7 +18,7 @@ from src.configs.common import CORPUS_MANIFEST_PATH, RAW_DATA_PATH
 from src.configs.loader_configs import INGEST_CONFIGS
 from src.configs.vectorstore_config import COLLECTION_NAME
 from src.utils.chunker import chunk_documents
-from src.utils.cli_helpers import check_ollama_or_exit, exit_on_error, resolve_authors, validate_author
+from src.utils.cli_helpers import check_providers_or_exit, exit_on_error, resolve_authors, validate_author
 from src.utils.corpus_manifest import CorpusMismatchError, compute_corpus_version, load_manifest, verify_document
 from src.utils.io import load_documents_from_disk
 from src.utils.logging import setup_cli_logging
@@ -139,8 +139,8 @@ def main() -> None:
     authors_to_process = resolve_authors(args.author, logger)
     logger.info(f"{'='*70}")
 
-    # Check Ollama availability
-    check_ollama_or_exit(logger)
+    # Check provider availability
+    check_providers_or_exit(logger)
 
     # Refuse a mismatched index before loading or embedding anything
     try:

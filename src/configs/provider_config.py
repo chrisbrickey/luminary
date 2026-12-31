@@ -1,16 +1,17 @@
 """Chat and embedding provider selection from environment variables."""
 
 import os
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 from src.configs.common import (
-    DEFAULT_CHAT_MODEL,
-    DEFAULT_EMBEDDING_MODEL,
     DEFAULT_LLM_SEED,
+    DEFAULT_MAX_RESPONSE_TOKENS,
     DEFAULT_TEMPERATURE,
 )
 
@@ -28,6 +29,16 @@ class EmbeddingProvider(StrEnum):
 
     OLLAMA = "ollama"
 
+
+# Default models per provider, read-only.
+DEFAULT_CHAT_MODELS: Mapping[LLMProvider, str] = MappingProxyType({
+    LLMProvider.OLLAMA: "mistral",
+})
+
+# Initial embedding model was nomic-embed-text (768 dimensions); bge-m3 (1024) narrows the gap between languages.
+DEFAULT_EMBEDDING_MODELS: Mapping[EmbeddingProvider, str] = MappingProxyType({
+    EmbeddingProvider.OLLAMA: "bge-m3",
+})
 
 DEFAULT_LLM_PROVIDER = LLMProvider.OLLAMA
 DEFAULT_EMBEDDING_PROVIDER = EmbeddingProvider.OLLAMA
@@ -56,13 +67,13 @@ def get_embedding_provider() -> EmbeddingProvider:
 
 
 def get_llm_model() -> str:
-    """Return the chat model name (env LLM_MODEL)."""
-    return os.getenv("LLM_MODEL", "").strip() or DEFAULT_CHAT_MODEL
+    """Return the chat model name (env LLM_MODEL), defaulting by chat provider."""
+    return os.getenv("LLM_MODEL", "").strip() or DEFAULT_CHAT_MODELS[get_llm_provider()]
 
 
 def get_embedding_model() -> str:
-    """Return the embedding model name (env EMBEDDING_MODEL)."""
-    return os.getenv("EMBEDDING_MODEL", "").strip() or DEFAULT_EMBEDDING_MODEL
+    """Return the embedding model name (env EMBEDDING_MODEL), defaulting by embedding provider."""
+    return os.getenv("EMBEDDING_MODEL", "").strip() or DEFAULT_EMBEDDING_MODELS[get_embedding_provider()]
 
 
 def get_ollama_host() -> str:
@@ -76,23 +87,32 @@ def get_ollama_auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
 
-def build_llm_from_env() -> BaseChatModel:
-    """Build the chat model selected by the environment (local Ollama by default)."""
-    get_llm_provider()  # Fails fast on unknown values; only Ollama exists today
+def _build_ollama_llm() -> ChatOllama:
     return ChatOllama(
         model=get_llm_model(),
         base_url=get_ollama_host(),
         client_kwargs={"headers": get_ollama_auth_headers()},
         temperature=DEFAULT_TEMPERATURE,
         seed=DEFAULT_LLM_SEED,
+        num_predict=DEFAULT_MAX_RESPONSE_TOKENS,
     )
 
 
-def build_embeddings_from_env() -> Embeddings:
-    """Build the embeddings selected by the environment (local Ollama by default)."""
-    get_embedding_provider()  # Fails fast on unknown values; only Ollama exists today
+def _build_ollama_embeddings() -> OllamaEmbeddings:
     return OllamaEmbeddings(
         model=get_embedding_model(),
         base_url=get_ollama_host(),
         client_kwargs={"headers": get_ollama_auth_headers()},
     )
+
+
+def build_llm_from_env() -> BaseChatModel:
+    """Build the chat model selected by the environment (local Ollama by default)."""
+    get_llm_provider()  # Fails fast on unknown values; only Ollama exists today
+    return _build_ollama_llm()
+
+
+def build_embeddings_from_env() -> Embeddings:
+    """Build the embeddings selected by the environment (local Ollama by default)."""
+    get_embedding_provider()  # Fails fast on unknown values; only Ollama exists today
+    return _build_ollama_embeddings()

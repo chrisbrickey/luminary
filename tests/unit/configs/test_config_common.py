@@ -15,8 +15,6 @@ from src.configs import common
 from src.configs.common import (
     CORPUS_MANIFEST_PATH,
     RAW_DATA_PATH,
-    DEFAULT_CHAT_MODEL,
-    DEFAULT_EMBEDDING_MODEL,
     DEFAULT_LLM_SEED,
     DEFAULT_TEMPERATURE,
     VECTOR_DB_PATH,
@@ -60,24 +58,9 @@ def test_corpus_manifest_path_is_next_to_raw_pages() -> None:
     assert CORPUS_MANIFEST_PATH == Path("corpus/manifest.json")
 
 
-def test_default_chat_model_is_string() -> None:
-    """Test that DEFAULT_CHAT_MODEL is a string."""
-    assert isinstance(DEFAULT_CHAT_MODEL, str)
-
-
-def test_default_chat_model_is_mistral() -> None:
-    """Test that DEFAULT_CHAT_MODEL is set to 'mistral'."""
-    assert DEFAULT_CHAT_MODEL == "mistral"
-
-
-def test_default_embedding_model_is_string() -> None:
-    """Test that DEFAULT_EMBEDDING_MODEL is a string."""
-    assert isinstance(DEFAULT_EMBEDDING_MODEL, str)
-
-
-def test_default_embedding_model_is_bge_m3() -> None:
-    """Test that DEFAULT_EMBEDDING_MODEL defaults to 'bge-m3' (multilingual)."""
-    assert DEFAULT_EMBEDDING_MODEL == "bge-m3"
+def test_default_max_response_tokens_caps_chat_answers() -> None:
+    """The chat response cap leaves headroom above the longest eval answers."""
+    assert common.DEFAULT_MAX_RESPONSE_TOKENS == 1500
 
 
 def test_default_temperature_is_float() -> None:
