@@ -16,13 +16,8 @@ def get_vector_db_path() -> Path:
 
 VECTOR_DB_PATH = get_vector_db_path()
 
-# Default embedding model for vector store operations
-# Initial embedding model was nomic-embed-text (768 dimemnsions).
-# Changed to a multilingual model, bge-m3 (1024 dimensions), to minimize retrieval gap between prompts of different languages.
-DEFAULT_EMBEDDING_MODEL = "bge-m3"
-
-# Default LLM for chat chain
-DEFAULT_CHAT_MODEL = "mistral"
+# Response token cap, above the longest eval answers (about 750 tokens)
+DEFAULT_MAX_RESPONSE_TOKENS: int = 1500
 
 # Determinism settings for chat LLM
 DEFAULT_TEMPERATURE: float = 0.0

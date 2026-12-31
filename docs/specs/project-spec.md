@@ -460,6 +460,8 @@ All test development in this plan follows this workflow. In each substep, an "Ad
   - Part A
     - Ingestion guards the index: `embed_and_store` refuses at startup to write into an index stamped with a different embedding model or into an unstamped index that already has chunks. This keeps vectors from two models out of one collection. The fix hint points `CHROMA_DB_PATH` at a new directory instead of deleting the current one.
     - Stamp passed explicitly: `embed_and_store` takes the stamp as an argument (like `corpus_version`), so it records the model that did the embedding, not whatever the environment says.
+  - Part B
+    - After refactoring provider selection to make it agnostic (and before adding mistral api as an option), I ran the eval to confirm that adding the 1500-token cap with the existing configuration did not impact responses. The responses on the new eval (artifact `evals/runs/2026-12-31T19-49-51.json`) match exactly the previous eval artifact for every answer (word for word), metric score, and aggregate.
 
 ## Step 15: Operational tooling
 - **Goal:** Add the model availability check script and record latency and token usage per eval run. Both are standalone operational improvements that do not change runtime behavior.

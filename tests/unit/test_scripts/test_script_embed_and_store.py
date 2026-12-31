@@ -120,23 +120,23 @@ def _isolated_index(test_db_path: Path) -> Path:
 class TestEmbedAndStoreMain:
     """Test main() function of embed_and_store script."""
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_author")
     def test_default_arguments(
         self,
         mock_embed: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test main() with default arguments."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_embed.return_value = 5  # Mock chunk count
 
         with patch("sys.argv", ["embed_and_store.py"]):
             from scripts.embed_and_store import main
             main()
 
-        # Verify Ollama check was called
-        mock_ollama.assert_called_once()
+        # Verify provider check was called
+        mock_provider_check.assert_called_once()
 
         # Verify embed_author called for all authors (since default author is None)
         assert mock_embed.call_count == len(INGEST_CONFIGS)
@@ -145,7 +145,7 @@ class TestEmbedAndStoreMain:
         call_args = mock_embed.call_args[0]
         assert call_args[1] == str(RAW_DATA_PATH)  # input_base_path
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_and_store")
     @patch("scripts.embed_and_store.chunk_documents")
     @patch("scripts.embed_and_store.load_documents_from_disk")
@@ -154,7 +154,7 @@ class TestEmbedAndStoreMain:
         mock_load: MagicMock,
         mock_chunk: MagicMock,
         mock_embed: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
         pinned_corpus: PinnedCorpus,
@@ -162,14 +162,14 @@ class TestEmbedAndStoreMain:
         """Test successful embedding for a single author."""
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
 
         with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
             from scripts.embed_and_store import main
             main()
 
-        # Verify Ollama check was called
-        mock_ollama.assert_called_once()
+        # Verify provider check was called
+        mock_provider_check.assert_called_once()
 
         # Verify load was called with the input path
         expected_path = pinned_corpus.raw_path / TEST_DOCUMENT_ID
@@ -184,7 +184,7 @@ class TestEmbedAndStoreMain:
         assert call_kwargs["chunks"] == sample_chunks
         assert call_kwargs["collection_name"] == COLLECTION_NAME
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_and_store")
     @patch("scripts.embed_and_store.chunk_documents")
     @patch("scripts.embed_and_store.load_documents_from_disk")
@@ -193,7 +193,7 @@ class TestEmbedAndStoreMain:
         mock_load: MagicMock,
         mock_chunk: MagicMock,
         mock_embed: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
         pinned_corpus: PinnedCorpus,
@@ -201,21 +201,21 @@ class TestEmbedAndStoreMain:
         """Test that no --author flag processes all configured authors."""
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
 
         with patch("sys.argv", ["embed_and_store.py", *pinned_corpus.cli_args]):
             from scripts.embed_and_store import main
             main()
 
-        # Verify Ollama check was called
-        mock_ollama.assert_called_once()
+        # Verify provider check was called
+        mock_provider_check.assert_called_once()
 
         # Should process all authors (currently just voltaire)
         assert mock_load.call_count == len(INGEST_CONFIGS)
         assert mock_chunk.call_count == len(INGEST_CONFIGS)
         assert mock_embed.call_count == len(INGEST_CONFIGS)
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_and_store")
     @patch("scripts.embed_and_store.chunk_documents")
     @patch("scripts.embed_and_store.load_documents_from_disk")
@@ -224,7 +224,7 @@ class TestEmbedAndStoreMain:
         mock_load: MagicMock,
         mock_chunk: MagicMock,
         mock_embed: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
         pinned_corpus: PinnedCorpus,
@@ -233,7 +233,7 @@ class TestEmbedAndStoreMain:
         custom_input = str(pinned_corpus.raw_path)
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
 
         with patch("sys.argv", [
             "embed_and_store.py",
@@ -248,13 +248,13 @@ class TestEmbedAndStoreMain:
         expected_path = Path(custom_input) / TEST_DOCUMENT_ID
         mock_load.assert_called_once_with(expected_path)
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     def test_invalid_author_exits_with_error(
         self,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         """Test that invalid author exits with error."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
 
         with patch("sys.argv", ["embed_and_store.py", "--author", INVALID_AUTHOR]):
             from scripts.embed_and_store import main
@@ -262,16 +262,16 @@ class TestEmbedAndStoreMain:
                 main()
             assert exc_info.value.code == 1
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.load_documents_from_disk")
     def test_file_not_found_exits_with_error(
         self,
         mock_load: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         pinned_corpus: PinnedCorpus,
     ) -> None:
         """Test that FileNotFoundError exits with error."""
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_load.side_effect = FileNotFoundError("Directory not found")
 
         with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
@@ -280,14 +280,14 @@ class TestEmbedAndStoreMain:
                 main()
             assert exc_info.value.code == 1
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
-    def test_ollama_not_available_exits_with_error(
+    @patch("scripts.embed_and_store.check_providers_or_exit")
+    def test_provider_unavailable_exits_with_error(
         self,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
-        """Test that Ollama not available exits with error."""
-        # check_ollama_or_exit handles the error internally and calls sys.exit(1)
-        mock_ollama.side_effect = SystemExit(1)
+        """Test that an unavailable provider exits with error."""
+        # check_providers_or_exit handles the error internally and calls sys.exit(1)
+        mock_provider_check.side_effect = SystemExit(1)
 
         with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR]):
             from scripts.embed_and_store import main
@@ -295,7 +295,7 @@ class TestEmbedAndStoreMain:
                 main()
             assert exc_info.value.code == 1
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_and_store")
     @patch("scripts.embed_and_store.chunk_documents")
     @patch("scripts.embed_and_store.load_documents_from_disk")
@@ -304,7 +304,7 @@ class TestEmbedAndStoreMain:
         mock_load: MagicMock,
         mock_chunk: MagicMock,
         mock_embed: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         sample_documents: list[Document],
         sample_chunks: list[Document],
         pinned_corpus: PinnedCorpus,
@@ -312,7 +312,7 @@ class TestEmbedAndStoreMain:
         """Test that embedding exception exits with error."""
         mock_load.return_value = sample_documents
         mock_chunk.return_value = sample_chunks
-        mock_ollama.return_value = None
+        mock_provider_check.return_value = None
         mock_embed.side_effect = Exception("Embedding failed")
 
         with patch("sys.argv", ["embed_and_store.py", "--author", TEST_AUTHOR, *pinned_corpus.cli_args]):
@@ -325,12 +325,12 @@ class TestEmbedAndStoreMain:
 class TestEmbedAndStoreMainEmbeddingStamp:
     """main() refuses a mismatched index before doing any work."""
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.load_documents_from_disk")
     def test_mismatched_index_exits_before_loading_without_traceback(
         self,
         mock_load: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         sample_index_chunks: list[Document],
         pinned_corpus: PinnedCorpus,
         configure_embedding_env: Callable[[str, str], None],
@@ -359,7 +359,7 @@ class TestEmbedAndStoreMainEmbeddingStamp:
 class TestEmbedAndStoreMainCorpusPin:
     """main() refuses a drifted or unpinned corpus."""
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_and_store")
     @patch("scripts.embed_and_store.chunk_documents")
     @patch("scripts.embed_and_store.load_documents_from_disk")
@@ -368,7 +368,7 @@ class TestEmbedAndStoreMainCorpusPin:
         mock_load: MagicMock,
         mock_chunk: MagicMock,
         mock_embed: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         pinned_corpus: PinnedCorpus,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -384,7 +384,7 @@ class TestEmbedAndStoreMainCorpusPin:
         mock_chunk.assert_not_called()
         mock_embed.assert_not_called()
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_and_store")
     @patch("scripts.embed_and_store.chunk_documents")
     @patch("scripts.embed_and_store.load_documents_from_disk")
@@ -393,7 +393,7 @@ class TestEmbedAndStoreMainCorpusPin:
         mock_load: MagicMock,
         mock_chunk: MagicMock,
         mock_embed: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
         pinned_corpus: PinnedCorpus,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -408,12 +408,12 @@ class TestEmbedAndStoreMainCorpusPin:
         assert "--refresh-manifest" in capsys.readouterr().err
         mock_embed.assert_not_called()
 
-    @patch("scripts.embed_and_store.check_ollama_or_exit")
+    @patch("scripts.embed_and_store.check_providers_or_exit")
     @patch("scripts.embed_and_store.embed_author")
     def test_manifest_path_flag_is_forwarded(
         self,
         mock_embed_author: MagicMock,
-        mock_ollama: MagicMock,
+        mock_provider_check: MagicMock,
     ) -> None:
         mock_embed_author.return_value = 1
 

@@ -735,7 +735,7 @@ class TestCLIIntegration:
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", output_dir), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -800,7 +800,7 @@ class TestCLIIntegration:
                 "--output-path", str(custom_output),
             ]), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -841,7 +841,7 @@ class TestCLIIntegration:
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", tmp_path / "runs"), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -868,7 +868,7 @@ class TestCLIIntegration:
         # Act & Assert: CLI should exit with error
         with patch("sys.argv", ["run_eval.py"]), \
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
-             patch("scripts.run_eval.check_ollama_or_exit"), \
+             patch("scripts.run_eval.check_providers_or_exit"), \
              pytest.raises(SystemExit) as exc_info:
             from scripts.run_eval import main
             main()
@@ -911,7 +911,7 @@ class TestCLIIntegration:
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", output_dir), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -953,7 +953,7 @@ class TestCLIIntegration:
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", tmp_path / "runs"), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -1007,7 +1007,7 @@ class TestCLIIntegration:
             os.chdir(tmp_path)
             with patch("sys.argv", ["run_eval.py"]), \
                  patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-                 patch("scripts.run_eval.check_ollama_or_exit"):
+                 patch("scripts.run_eval.check_providers_or_exit"):
                 from scripts.run_eval import main
                 main()
         finally:
@@ -1070,7 +1070,7 @@ class TestCLIIntegration:
                 "--verbose",
             ]), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -1177,7 +1177,7 @@ class TestCLIIntegration:
         with patch("sys.argv", ["run_eval.py", "--golden-path", str(golden_path)]), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", tmp_path / "runs"), \
              patch("scripts.run_eval.build_chain", side_effect=build_chain_for_author), \
-             patch("scripts.run_eval.check_ollama_or_exit"), \
+             patch("scripts.run_eval.check_providers_or_exit"), \
              patch("src.configs.authors.AUTHOR_CONFIGS", fake_author_configs):
             from scripts.run_eval import main
             main()
@@ -1198,23 +1198,23 @@ class TestCLIIntegration:
         assert FAKE_AUTHOR_A in captured.out or "condorcet" in captured.out
         assert FAKE_AUTHOR_B in captured.out or "wollstonecraft" in captured.out
 
-    def test_cli_ollama_unavailable_exits_early(
+    def test_cli_provider_unavailable_exits_early(
         self,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """Test CLI exits when Ollama unavailable.
+        """Test CLI exits when a provider is unavailable.
 
         Verifies:
-        - check_ollama_or_exit raises SystemExit
+        - check_providers_or_exit raises SystemExit
         - Error exit code is 1
         """
-        # Arrange: Mock Ollama check to raise SystemExit
-        def mock_check_ollama(logger):
+        # Arrange: Mock provider check to raise SystemExit
+        def mock_check_providers(logger):
             raise SystemExit(1)
 
         # Act & Assert: CLI should exit with error
         with patch("sys.argv", ["run_eval.py"]), \
-             patch("scripts.run_eval.check_ollama_or_exit", side_effect=mock_check_ollama), \
+             patch("scripts.run_eval.check_providers_or_exit", side_effect=mock_check_providers), \
              pytest.raises(SystemExit) as exc_info:
             from scripts.run_eval import main
             main()
@@ -1260,7 +1260,7 @@ class TestCLIIntegration:
                  patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
                  patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", output_dir), \
                  patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-                 patch("scripts.run_eval.check_ollama_or_exit"), \
+                 patch("scripts.run_eval.check_providers_or_exit"), \
                  pytest.raises(SystemExit) as exc_info:
                 from scripts.run_eval import main
                 main()
@@ -1302,7 +1302,7 @@ class TestCLIIntegration:
         with patch("sys.argv", ["run_eval.py"]), \
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.build_chain", side_effect=mock_build_chain_failing), \
-             patch("scripts.run_eval.check_ollama_or_exit"), \
+             patch("scripts.run_eval.check_providers_or_exit"), \
              pytest.raises(SystemExit) as exc_info:
             from scripts.run_eval import main
             main()
@@ -1347,7 +1347,7 @@ class TestCLIIntegration:
         with patch("sys.argv", ["run_eval.py"]), \
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"), \
+             patch("scripts.run_eval.check_providers_or_exit"), \
              patch("scripts.run_eval.save_eval_run", side_effect=mock_save_failing), \
              pytest.raises(SystemExit) as exc_info:
             from scripts.run_eval import main
@@ -1393,7 +1393,7 @@ class TestCLIIntegration:
         with patch("sys.argv", ["run_eval.py"]), \
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"), \
+             patch("scripts.run_eval.check_providers_or_exit"), \
              patch("scripts.run_eval.run_eval", side_effect=mock_run_eval_failing), \
              pytest.raises(SystemExit) as exc_info:
             from scripts.run_eval import main
@@ -1425,7 +1425,7 @@ class TestCLIIntegration:
         # Act: Run - should fail
         with patch("sys.argv", ["run_eval.py"]), \
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
-             patch("scripts.run_eval.check_ollama_or_exit"), \
+             patch("scripts.run_eval.check_providers_or_exit"), \
              pytest.raises(SystemExit):
             from scripts.run_eval import main
             main()
@@ -1467,7 +1467,7 @@ class TestCLIIntegration:
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", output_dir), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -1556,7 +1556,7 @@ class TestCLIIntegration:
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", output_dir), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -1578,7 +1578,7 @@ class TestCLIIntegration:
              patch("scripts.run_eval.DEFAULT_GOLDEN_DATASET_PATH", golden_dir), \
              patch("scripts.run_eval.DEFAULT_EVAL_ARTIFACTS_PATH", output_dir), \
              patch("scripts.run_eval.build_chain", return_value=mock_chain), \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
 
@@ -1622,7 +1622,7 @@ class TestCLIIndexCorpusCheck:
     def _run_cli(self, argv: list[str], chain: Mock) -> Mock:
         with patch("sys.argv", argv), \
              patch("scripts.run_eval.build_chain", return_value=chain) as build, \
-             patch("scripts.run_eval.check_ollama_or_exit"):
+             patch("scripts.run_eval.check_providers_or_exit"):
             from scripts.run_eval import main
             main()
         return build
@@ -1674,7 +1674,7 @@ class TestCLIIndexCorpusCheck:
 
         with patch("sys.argv", cli_env["argv"]), \
              patch("scripts.run_eval.build_chain", return_value=chain) as build, \
-             patch("scripts.run_eval.check_ollama_or_exit"), \
+             patch("scripts.run_eval.check_providers_or_exit"), \
              pytest.raises(SystemExit):
             from scripts.run_eval import main
             main()

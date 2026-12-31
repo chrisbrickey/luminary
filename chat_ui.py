@@ -24,7 +24,7 @@ from src.i18n.keys import (
 from src.schemas import ChatResponse
 from src.utils.formatting import bold_label, format_sources
 from src.utils.language import detect_language
-from src.utils.ollama_health import check_ollama_available
+from src.utils.provider_check import check_providers_available
 
 author_avatar: str = "🪶"
 user_avatar: str = "👤"
@@ -57,8 +57,8 @@ def initialize_or_rebuild_chain(author: str) -> None:
         or st.session_state.current_author != author
     ):
         try:
-            # Check Ollama availability
-            check_ollama_available()
+            # Check provider availability
+            check_providers_available()
 
             # Build chain
             st.session_state.chain = build_chain(author=author)
@@ -71,7 +71,7 @@ def initialize_or_rebuild_chain(author: str) -> None:
             st.error(f"Configuration error: {e}")
             st.session_state.chain = None
         except RuntimeError as e:
-            st.error(f"Ollama error: {e}")
+            st.error(f"Provider error: {e}")
             st.session_state.chain = None
         except Exception as e:
             st.error(f"Unexpected error: {e}")

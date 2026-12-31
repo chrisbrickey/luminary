@@ -1,7 +1,7 @@
 """Test determinism of responses
 
 This pins the determinism promise of `DEFAULT_TEMPERATURE` and `DEFAULT_LLM_SEED`
-end-to-end against real Ollama. Using a fixed temperature and seedin the chat path
+end-to-end against real Ollama. Using a fixed temperature and seed in the chat path
 used produces stable output in the UI and terminal app as well as the evaluation harness.
 
 REQUIREMENTS:
