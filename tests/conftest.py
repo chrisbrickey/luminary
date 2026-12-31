@@ -20,7 +20,7 @@ os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 os.environ.setdefault("CHROMA_SERVER_NOFILE", "65536")
 
 # Import modules that use VECTOR_DB_PATH so we can reference them directly
-from src.vectorstores import chroma, retriever
+from src.vectorstores import chroma, embedding_stamp, retriever
 
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
@@ -96,6 +96,24 @@ def clean_provider_env(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
         return
     for name in PROVIDER_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+
+
+# Embedding stamp test data. Only "ollama" is a valid EMBEDDING_PROVIDER today.
+CONFIGURED_EMBEDDING_PROVIDER = "ollama"
+UNCONFIGURED_EMBEDDING_PROVIDER = "test-provider"
+TEST_EMBEDDING_MODEL = "test-embed-model"
+OTHER_EMBEDDING_MODEL = "other-embed-model"
+
+
+@pytest.fixture
+def configure_embedding_env(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str], None]:
+    """Set EMBEDDING_PROVIDER and EMBEDDING_MODEL for the test."""
+
+    def _configure(provider: str = CONFIGURED_EMBEDDING_PROVIDER, model: str = TEST_EMBEDDING_MODEL) -> None:
+        monkeypatch.setenv("EMBEDDING_PROVIDER", provider)
+        monkeypatch.setenv("EMBEDDING_MODEL", model)
+
+    return _configure
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -268,6 +286,7 @@ def test_db_path(tmp_path: Path, monkeypatch) -> Path:
     # "from src.configs.common import VECTOR_DB_PATH" which creates local bindings
     monkeypatch.setattr(chroma, "VECTOR_DB_PATH", db_path)
     monkeypatch.setattr(retriever, "VECTOR_DB_PATH", db_path)
+    monkeypatch.setattr(embedding_stamp, "VECTOR_DB_PATH", db_path)
 
     return db_path
 

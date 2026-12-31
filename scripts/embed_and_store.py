@@ -23,6 +23,11 @@ from src.utils.corpus_manifest import CorpusMismatchError, compute_corpus_versio
 from src.utils.io import load_documents_from_disk
 from src.utils.logging import setup_cli_logging
 from src.vectorstores.chroma import embed_and_store
+from src.vectorstores.embedding_stamp import (
+    IndexEmbeddingMismatchError,
+    configured_embedding_stamp,
+    verify_index_embedding_stamp,
+)
 
 
 def embed_author(
@@ -74,12 +79,15 @@ def embed_author(
     # Embed and store
     logger.info(f"\nEmbedding chunks and storing in ChromaDB...")
     logger.info(f"  (This may take a few minutes)")
+    embedding_stamp = configured_embedding_stamp()
     embed_and_store(
         chunks=chunks,
         collection_name=COLLECTION_NAME,
         corpus_version=compute_corpus_version(manifest),
+        embedding_stamp=embedding_stamp,
     )
     logger.info(f"✓ Stored {len(chunks)} chunks in ChromaDB")
+    logger.info(f"✓ Stamped index: {embedding_stamp}")
 
     return len(chunks)
 
@@ -134,6 +142,14 @@ def main() -> None:
     # Check Ollama availability
     check_ollama_or_exit(logger)
 
+    # Refuse a mismatched index before loading or embedding anything
+    try:
+        verify_index_embedding_stamp(configured_embedding_stamp())
+    except IndexEmbeddingMismatchError as e:
+        logger.error(f"Error: {e}")
+        sys.exit(1)
+        return  # For testing when sys.exit is mocked
+
     try:
         total_chunks = 0
         for author in authors_to_process:
@@ -148,6 +164,10 @@ def main() -> None:
     except ValueError as e:
         # Invalid author name
         exit_on_error(logger, e)
+    except IndexEmbeddingMismatchError as e:
+        logger.error(f"Error: {e}")
+        sys.exit(1)
+        return  # For testing when sys.exit is mocked
     except CorpusMismatchError as e:
         logger.error(f"Error: {e}")
         logger.error("Raw pages differ from the manifest; restore them, or re-scrape with --refresh-manifest if the change is intended")

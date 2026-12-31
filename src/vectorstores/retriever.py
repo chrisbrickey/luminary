@@ -10,6 +10,11 @@ from langchain_core.vectorstores import VectorStoreRetriever
 from src.configs.common import VECTOR_DB_PATH
 from src.configs.provider_config import build_embeddings_from_env
 from src.configs.vectorstore_config import COLLECTION_NAME, DEFAULT_K
+from src.vectorstores.embedding_stamp import (
+    configured_embedding_stamp,
+    read_index_embedding_stamp,
+    verify_embedding_stamp,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +38,9 @@ def build_retriever(
     Returns:
         VectorStoreRetriever configured with the specified parameters
 
+    Raises:
+        IndexEmbeddingMismatchError: If the index was built with different embeddings
+
     Notes:
         - Author filtering is applied at the ChromaDB level, not post-retrieval
         - The author field in metadata must match exactly (case-sensitive)
@@ -48,6 +56,21 @@ def build_retriever(
         k,
         author,
     )
+
+    # Check before Chroma() opens the collection, which would create it if missing
+    index_stamp = read_index_embedding_stamp(collection_name, VECTOR_DB_PATH)
+    if index_stamp is None:
+        logger.warning(
+            "Index collection '%s' has no embedding stamp; cannot confirm it matches the configured embeddings",
+            collection_name,
+        )
+    else:
+        verify_embedding_stamp(
+            index_stamp,
+            configured_embedding_stamp(),
+            "Set EMBEDDING_PROVIDER and EMBEDDING_MODEL to match the index, "
+            "or point CHROMA_DB_PATH at a new directory and build an index there.",
+        )
 
     # Load existing vectorstore
     vectorstore = Chroma(
