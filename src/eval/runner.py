@@ -7,6 +7,7 @@ This separation enables programmatic use (e.g., scripts, notebooks) and simplifi
 """
 
 import subprocess
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,8 @@ from langchain_core.runnables import Runnable
 
 from src.configs.common import CORPUS_MANIFEST_PATH
 from src.configs.provider_config import (
+    EmbeddingProvider,
+    LLMProvider,
     get_embedding_model,
     get_embedding_provider,
     get_llm_model,
@@ -26,14 +29,16 @@ from src.schemas.chat import ChatResponse
 from src.schemas.eval import AggregateScores, EvalRun, ExampleResult, GoldenDataset, MetricResult, SystemSnapshot
 from src.utils.chunker import DEFAULT_CHUNK_SIZE
 from src.utils.corpus_manifest import compute_corpus_version, load_manifest
-from src.utils.ollama_health import capture_ollama_state
+from src.utils.ollama_health import OllamaRuntimeState, capture_ollama_state
 
 # Auto-register all metrics; Skip unused import warning
 import src.eval.metrics  # noqa: F401
 
 
 def get_system_snapshot(
-    manifest_path: Path = CORPUS_MANIFEST_PATH, corpus_version: str | None = None
+    manifest_path: Path = CORPUS_MANIFEST_PATH,
+    corpus_version: str | None = None,
+    capture_ollama: Callable[[], OllamaRuntimeState] = capture_ollama_state,
 ) -> SystemSnapshot:
     """Capture system snapshot for reproducibility.
 
@@ -56,7 +61,9 @@ def get_system_snapshot(
         except FileNotFoundError:
             corpus_version = None
 
-    ollama_state = capture_ollama_state()
+    # Ollama process fields only make sense when a provider is Ollama
+    uses_ollama = get_llm_provider() == LLMProvider.OLLAMA or get_embedding_provider() == EmbeddingProvider.OLLAMA
+    ollama_state = capture_ollama() if uses_ollama else OllamaRuntimeState()
     return SystemSnapshot(
         commit=commit,
         chat_model=f"{get_llm_provider()}/{get_llm_model()}",
