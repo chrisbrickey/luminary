@@ -59,15 +59,21 @@ Alternatively, you can set the environment variables in the shell. Environment v
 
 An unknown provider value fails at startup with an error listing the valid values.
 
-| Variable | Description | Default |
+| Variable | Description | Defaults (as of January 2027)|
 |----------|-------------|---------|
-| `LLM_PROVIDER` | Chat provider. Valid: `ollama` | `ollama` |
-| `EMBEDDING_PROVIDER` | Embedding provider. Valid: `ollama` | `ollama` |
-| `LLM_MODEL` | Chat model name | `mistral` |
-| `EMBEDDING_MODEL` | Embedding model name | `bge-m3` |
+| `LLM_PROVIDER` | Chat provider. Valid: `ollama`, `mistral` | `ollama` |
+| `EMBEDDING_PROVIDER` | Embedding provider. Valid: `ollama`, `mistral` | `ollama` |
+| `LLM_MODEL` | Chat model name; overrides the provider default | Ollama: `mistral`; Mistral: `mistral-small-2603` |
+| `EMBEDDING_MODEL` | Embedding model name; overrides the provider default | Ollama: `bge-m3`; Mistral: `mistral-embed-2312` |
 | `OLLAMA_HOST` | Ollama base URL for chat, embeddings, and the health check | `http://localhost:11434` |
 | `OLLAMA_API_KEY` | Optional bearer token sent to the Ollama host | unset |
+| `MISTRAL_API_KEY` | Mistral API key; required when either provider is `mistral` | unset |
 
+**To use Mistral commercial API as the model provider:**
+- Set `LLM_PROVIDER=mistral` (to use it for LLM generated responses) and/or `EMBEDDING_PROVIDER=mistral` (to use it for embedding).
+- Set `MISTRAL_API_KEY`.
+- Leave `LLM_MODEL` and `EMBEDDING_MODEL` unset so that each provider uses its pinned default.
+- If you change the embedding model, directly with `EMBEDDING_MODEL` or by changing `EMBEDDING_PROVIDER`, you must build a new vectorized corpus index by pointing `CHROMA_DB_PATH` at an empty directory and running ingestion. To prevent silent drift, querying against a mismatched index fails with an error naming both of the mismatched provider/model pairs.
 
 ### 4. Run the ingestion pipeline
 Ingestion is automated with scripts. Ingestion components are designed to be idempotent so re-running scripts will update existing data rather than creating duplicates.
@@ -136,12 +142,20 @@ To exit: Type `quit` or press Ctrl+C.
 
 ## Run the Test Suite
 
+Run all tests except those tagged as 'external'. This includes unit tests, integration tests, and linting checks.
 ```
-# Run all tests except those tagged as 'external'. This includes unit tests, integration tests, and linting checks.
 uv run pytest
+```
 
-# Run tests tagged as 'external', which make network calls to confirm API contracts.
-uv run pytest -m external
+Run tests tagged as 'external', which make network calls to confirm API contracts.
+```
+uv run pytest -m external 
+```
+
+Run tests that require additional API keys, which are generally loaded from `.env`. 
+As of January 2027, this includes external tests on Mistral API, an optional model provider. Those tests skip unless `MISTRAL_API_KEY` is set. To run these tests, use the following command which pulls your api key from `.env` only for a single run.  It does not load other `.env` values or change your shell, so there is nothing to reset afterwards.
+```
+uv run --env-file <(grep '^MISTRAL_API_KEY=' .env) pytest -m external
 ```
 
 **Automatically clean up unused variables and imports**

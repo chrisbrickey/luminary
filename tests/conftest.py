@@ -86,6 +86,7 @@ PROVIDER_ENV_VARS = (
     "EMBEDDING_MODEL",
     "OLLAMA_HOST",
     "OLLAMA_API_KEY",
+    "MISTRAL_API_KEY",
 )
 
 
@@ -98,7 +99,7 @@ def clean_provider_env(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
         monkeypatch.delenv(name, raising=False)
 
 
-# Embedding stamp test data. Only "ollama" is a valid EMBEDDING_PROVIDER today.
+# Embedding stamp test data. Any valid EMBEDDING_PROVIDER works; "test-provider" is deliberately invalid.
 CONFIGURED_EMBEDDING_PROVIDER = "ollama"
 UNCONFIGURED_EMBEDDING_PROVIDER = "test-provider"
 TEST_EMBEDDING_MODEL = "test-embed-model"

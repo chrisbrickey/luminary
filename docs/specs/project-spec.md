@@ -405,7 +405,7 @@ All test development in this plan follows this workflow. In each substep, an "Ad
 ## Step 13: Evaluation harness
 - Follow detail on eval-harness-spec_v3.md.
 
-## Step 14: Mistral provider support
+## ✅ Step 14: Mistral provider support
 - **Goal:** Add the Mistral API as an opt-in chat and embedding provider with pinned models, and stamp the embedding model on the index so a mismatch fails loudly. Ollama stays the default. The Mistral cutover step switches the default and builds the committed index; the Heroku preparation and deploy and domain steps ship exactly that configuration.
 - **Why:** Heroku cannot run Ollama as sidecar, so a public site needs a remote model host. Ollama's public API does not support the embedding and chat models that are currently working best for this application. To access those models from a heroku app, the best option at this point in time is to call them via Mistral's public API. The application has the flexibility to use Ollama locally for development and Mistral's API for production, but it is more desirable that we use the same LLM access pattern for both local development and prod to align those two environments. For example, this allows running of the eval harness on dev with the same parameters that are used in prod. Any regressions related to LLM access and performance will be noticed in the dev environment before pushing to prod.
 - **Design Decisions:**
@@ -463,6 +463,11 @@ All test development in this plan follows this workflow. In each substep, an "Ad
   - Part B
     - After refactoring provider selection to make it agnostic (and before adding mistral api as an option), I ran the eval to confirm that adding the 1500-token cap with the existing configuration did not impact responses. The responses on the new eval (artifact `evals/runs/2026-12-31T19-49-51.json`) match exactly the previous eval artifact for every answer (word for word), metric score, and aggregate.
     - Added capability to retry on 429 errors (rate limiting) and 5XX errors. `langchain-mistralai` includes this functionality in its class for embedding, but not for chat. We will need that capability if we start calling Mistral API for the chat chain.
+    - Response cap applies to both providers (`DEFAULT_MAX_RESPONSE_TOKENS = 1500`), so Ollama and Mistral runs differ only by model. The longest stored eval answer is about 750 tokens.
+    - Added use of an offline character tokenizer for sizing batches because that is required for Mistral API embeddings. I added one to avoid the default behavior of downloading a gated HuggingFace tokenizer each time the Mistral embeddings client is created. This new tokenizer is only used for sizing batches.
+    - Pinned to `langchain-mistralai` 1.1.x because the next version (1.2.x) forces a `langchain-core` upgrade. That upgrade is planned and tracked in BACKLOG.md.
+    - Executed the determinism test. Discovered that (unlike responses from Ollama local setup) responses from Mistral API vary between runs despite temperature 0 and a seed. Apparently this is common for commercial providers and may be due to batching activity and floating point rounding issues. Updated `test_model_determinism.py` to run only for deterministic LLM providers. When I cut over from local Ollama to Mistral API for chat LLM provisioning, I plan to update the eval runs to look make multiple calls per example and use the average performance for scoring.
+    - Manually validated the changes by exercising the chat pathways using many different combinations of unspecified and specified environment variable. All validation tests passed.
 
 ## Step 15: Operational tooling
 - **Goal:** Add the model availability check script and record latency and token usage per eval run. Both are standalone operational improvements that do not change runtime behavior.
@@ -500,11 +505,13 @@ All test development in this plan follows this workflow. In each substep, an "Ad
    - `tests/unit/configs/test_config_vectorstore.py`: the default `CHROMA_DB_PATH` is `indexes/mistral-embed-2312/`.
    - `tests/integration/eval/test_golden_dataset_integration.py`: every `expected_chunk_ids` entry in the latest golden dataset exists in the committed Mistral index. This reads the real index, so it stays red until the index is built.
    - `tests/integration/test_committed_index_stamp.py`: with no env vars, the embedding stamp on the committed index equals `configured_embedding_stamp()`. A change to the default embedding model without a rebuild then fails the suite instead of production. This reads the real index, so it stays red until the index is built.
+   - New `tests/unit/test_scripts/test_script_generate_golden_dataset.py` and `tests/unit/test_scripts/test_script_rechunk_expected_ids.py`: with `EMBEDDING_PROVIDER=mistral` and no `MISTRAL_API_KEY`, the script exits with code 1 at startup for either `--provider` value, before any judge call. With `--provider ollama`, an unreachable Ollama still exits with code 1. Fakes only, no network.
 2. **Build the index and switch the default**
    - Build the Mistral index into a clean, empty tracked directory, `indexes/mistral-embed-2312/`. In the same change, make Mistral the default provider for chat and embeddings and make that directory the default `CHROMA_DB_PATH`, so the default embedding model and the default index always match. The Ollama index stays at the gitignored `data/chroma_db/` and is selected with `CHROMA_DB_PATH` when using Ollama. Commit the Mistral index.
    - Chunk ids derive from position, not the embedding model, so the golden dataset's `expected_chunk_ids` should stay valid; the integration test above proves it.
    - Update `.env.example` and the `DEVELOPMENT.md` variable table: Mistral is the default; describe how to opt into Ollama, including `CHROMA_DB_PATH=data/chroma_db/` for the Ollama index.
    - External tests (`tests/external/`) call `build_chain()`, so they now follow the Mistral default and hit the API. Update their prerequisite docstrings.
+   - Golden dataset scripts (`src/eval/golden/scripts/generate_golden_dataset.py`, `rechunk_expected_ids.py`) search the index with the app's embedding provider, but their startup check covers only the judge model. Add `check_providers_or_exit` at startup and keep the judge's Ollama check. Without this, a missing `MISTRAL_API_KEY` under the new default fails at the first search instead of at startup, possibly after paid judge calls.
 3. **Check In:** Confirm with the Product Owner.
 4. **Run the baseline eval (no TDD: an experiment whose output is an eval report, not code)**
    - Run the eval for English and French twice with identical settings, to measure run-to-run noise on the API (local Ollama with a fixed seed was repeatable; the API may not be). Compare per language and per metric against the latest Ollama baseline with the same corpus version, using the roughly plus or minus 0.05 aggregate noise floor from `eval_report_2026-07-13T13-07-25.md`.
@@ -517,7 +524,7 @@ All test development in this plan follows this workflow. In each substep, an "Ad
 - **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
 
 ## Step 17: Heroku preparation
-- **Goal:** Verify that the app fits within Heroku's slug and memory limits, and add app-side usage caps before launch.
+- **Goal:** Verify that the app fits within Heroku's slug and memory limits, add app-side usage caps, and add runtime logging before launch.
 - **Why:** Everything runs only on a local machine, so nobody else can use Luminary. Speed to a public URL is the priority.
 - **Prerequisite:** the Mistral cutover step complete and its baseline eval approved by the Product Owner.
 
@@ -528,19 +535,40 @@ All test development in this plan follows this workflow. In each substep, an "Ad
 - **Check In:** Confirm with the Product Owner.
 
 ### B. App changes before launch
-1. **Review terms (no TDD: reading):** review Mistral's data retention and training terms for API traffic. The result decides whether the notice below is needed.
+1. **Review terms (no TDD: reading):** review Mistral's data retention, training, and data residency (EU hosting) terms for API traffic. The result decides the wording of the data notice below, not whether it is shown.
+   - Confirm whether the Mistral monthly spending limit is a hard stop or only an alert, and set one on the production key. If it only alerts, the app caps below are the only hard bound on spend, so choose their values with that in mind.
 2. **Add tests** (follow the Test Development Workflow)
    - `tests/unit/test_chat_ui.py`: a question over the length cap is rejected with a localized message and never reaches the chain; once the per-session message cap is reached, further questions are refused with a localized message; questions under both caps behave as today.
-   - `tests/unit/test_chat_ui.py`, only if user questions are retained or used for training: a one-line data notice renders.
+   - `tests/unit/test_chat_ui.py`: a one-line data notice renders on every page load, in every locale.
    - `tests/unit/configs/test_config_common.py`: the two cap constants exist and are positive.
    - `tests/unit/utils/test_http_retry.py`: retries stop once a total wait budget is used up, even if retries remain.
    - `tests/unit/test_chat_ui.py`: a chat call that still fails after retries (rate limit or server error) shows a localized "busy, try again" message instead of a raw error.
    - The registered-keys check in `tests/unit/i18n/test_messages.py` covers the new refusal, busy, and notice message keys in every locale.
 3. **Implement**
    - A cap on question length and a per-session message cap in `st.session_state`, beside the response-token cap set in the Mistral provider support step. These bound casual abuse; the provider spend limit is the backstop.
-   - Add both cap constants to `src/configs/common.py` and the refusal messages (and the data notice, if needed) through `src/i18n`.
+   - Add both cap constants to `src/configs/common.py` and the refusal messages and data notice through `src/i18n`.
+   - Show the data notice always, because every question is sent to a third party. Base wording: "Questions are sent to Mistral AI to generate answers. Luminary does not store them." Adjust it to match the terms review (for example, if Mistral retains or trains on API traffic).
    - Bound the retry wait for web users: `RetryingTransport` (Mistral provider support step) can wait about 2.5 minutes in total (5 retries, up to 30 seconds each), which would be ok for eval runs but would be too long for a live user. Add a total wait budget to the transport.
 4. **Check In:** Confirm with the Product Owner.
+
+### C. Runtime logging
+- **Why:** Once the UI runs on Heroku, logs are the only way to see which provider and model answered, how long it took, what it cost in tokens, and whether rate limits are being hit. Today `chat_ui.py` logs nothing and `RetryingTransport` retries silently, so rate limiting would look like plain slowness.
+1. **Add tests** (follow the Test Development Workflow, using `caplog`)
+   - `tests/unit/test_chat_ui.py` and `tests/unit/test_scripts/test_script_chat.py`: startup logs the chat and embedding provider and model once.
+   - `tests/unit/chains/test_chat_chain.py`: each chat turn logs one line with provider, model, response time, and input and output token counts (null when the provider does not report them); the question and answer text are not logged.
+   - `tests/unit/utils/test_http_retry.py`: each retry logs a warning with the status code, attempt number, and wait time; a response that is not retried logs nothing.
+   - `tests/unit/test_chat_ui.py`: when a chat call fails, the logs contain the exception type and status code but not the question text, the answer text, or a traceback.
+   - `tests/unit/test_chat_ui.py`: the web UI's log level is info, so debug lines (such as the question logged by `scripts/chat.py`) never reach production logs.
+   - `tests/unit/chains/test_chat_chain.py`: the per-turn line carries no session id, IP address, or other user identifier.
+2. **Implement**
+   - **Privacy rule:** question and answer text are never logged in the web path, whatever the terms review finds. Nor is anything that identifies a user. Keeping user text for debugging or quality work would be a separate story with consent, a retention limit, and an updated notice.
+   - Log the providers and models at startup in the web UI and CLI, beside the provider check.
+   - Log one line per chat turn in `src/chains/chat_chain.py`, reading token counts from the model response's usage metadata.
+   - Log failed chat calls in the web UI with exception type and status code only. Exception messages and tracebacks from the provider client can contain request content.
+   - Log each retry in `src/utils/http_retry.py`.
+   - Send the web UI's logs to standard output at info level, which Heroku collects (`heroku logs --tail`). Pin the level in code, not by env var. Heroku buffers these logs and a log drain would copy them to another service, so treat everything logged as shared with a third party.
+   - Add reading the logs to the runbook in the Deploy and domain step.
+3. **Check In:** Confirm with the Product Owner.
 
 - **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
 

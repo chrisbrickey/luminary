@@ -12,7 +12,7 @@ from src.configs.common import ENGLISH_ISO_CODE, FRENCH_ISO_CODE
 from src.eval.metrics.base import MetricSpec, FALLBACK_THRESHOLD
 from src.schemas.chat import ChatResponse
 from src.eval.runner import get_system_snapshot
-from src.schemas.eval import EvalRun, GoldenDataset, GoldenExample, MetricResult
+from src.schemas.eval import EvalRun, GoldenDataset, GoldenExample, MetricResult, SystemSnapshot
 from src.utils.corpus_manifest import CorpusManifest, compute_corpus_version, write_manifest
 from src.utils.ollama_health import OllamaRuntimeState
 
@@ -1005,3 +1005,51 @@ class TestSnapshotRecordsResolvedModels:
 
         assert snapshot.chat_model == "ollama/test-chat"
         assert snapshot.embedding_model == "ollama/test-embed"
+
+
+# --- get_system_snapshot Ollama process fields ---
+
+POPULATED_OLLAMA_STATE = OllamaRuntimeState(
+    pid="4242", uptime_seconds="42", version="0.0.0-test", loaded_models='{"models":[]}'
+)
+
+
+def populated_ollama_state() -> OllamaRuntimeState:
+    """Stand in for the Ollama capture, returning populated values whenever it is asked."""
+    return POPULATED_OLLAMA_STATE
+
+
+def _ollama_fields(snapshot: SystemSnapshot) -> tuple[str | None, str | None, str | None, str | None]:
+    return (snapshot.ollama_pid, snapshot.ollama_uptime_seconds, snapshot.ollama_version, snapshot.ollama_loaded_models)
+
+
+class TestSnapshotOllamaFields:
+    @pytest.mark.parametrize(
+        ("llm", "embedding"),
+        [("ollama", "ollama"), ("mistral", "ollama"), ("ollama", "mistral")],
+        ids=["both-ollama", "chat-mistral-embed-ollama", "chat-ollama-embed-mistral"],
+    )
+    def test_fields_filled_when_any_provider_is_ollama(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, llm: str, embedding: str
+    ) -> None:
+        monkeypatch.setenv("LLM_PROVIDER", llm)
+        monkeypatch.setenv("EMBEDDING_PROVIDER", embedding)
+
+        snapshot = get_system_snapshot(manifest_path=tmp_path / "absent.json", capture_ollama=populated_ollama_state)
+
+        assert _ollama_fields(snapshot) == (
+            POPULATED_OLLAMA_STATE.pid,
+            POPULATED_OLLAMA_STATE.uptime_seconds,
+            POPULATED_OLLAMA_STATE.version,
+            POPULATED_OLLAMA_STATE.loaded_models,
+        )
+
+    def test_fields_empty_when_both_providers_are_mistral(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("LLM_PROVIDER", "mistral")
+        monkeypatch.setenv("EMBEDDING_PROVIDER", "mistral")
+
+        snapshot = get_system_snapshot(manifest_path=tmp_path / "absent.json", capture_ollama=populated_ollama_state)
+
+        assert _ollama_fields(snapshot) == (None, None, None, None)

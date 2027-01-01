@@ -1222,6 +1222,42 @@ class TestCLIIntegration:
         # Assert: Error exit code
         assert exc_info.value.code == 1
 
+    def test_cli_mistral_provider_without_key_exits_before_eval(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Test the real startup check stops the eval when Mistral is selected and no key is set."""
+        import scripts.run_eval
+
+        # Set after import, because importing the script loads .env and may set a real key
+        monkeypatch.setenv("LLM_PROVIDER", "mistral")
+        monkeypatch.setenv("EMBEDDING_PROVIDER", "mistral")
+        monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+
+        golden_dir = tmp_path / "golden"
+        golden_dir.mkdir()
+        golden_path = _create_golden_dataset_file(directory=golden_dir, num_examples=1)
+        output_dir = tmp_path / "runs"
+        mock_chain = Mock(spec=Runnable)
+        mock_chain.invoke.return_value = ChatResponse(
+            **_chat_response_kwargs(retrieved_passage_ids=[CHUNK_001])
+        )
+
+        with patch("sys.argv", [
+                "run_eval.py",
+                "--golden-path", str(golden_path),
+                "--output-path", str(output_dir),
+            ]), \
+             patch("scripts.run_eval.build_chain", return_value=mock_chain), \
+             pytest.raises(SystemExit) as exc_info:
+            scripts.run_eval.main()
+
+        assert exc_info.value.code == 1
+        assert "MISTRAL_API_KEY" in capsys.readouterr().err
+        assert not list(output_dir.glob("*.json"))
+
     def test_cli_permission_error_exits_gracefully(
         self,
         tmp_path: Path,
