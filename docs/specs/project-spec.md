@@ -462,6 +462,7 @@ All test development in this plan follows this workflow. In each substep, an "Ad
     - Stamp passed explicitly: `embed_and_store` takes the stamp as an argument (like `corpus_version`), so it records the model that did the embedding, not whatever the environment says.
   - Part B
     - After refactoring provider selection to make it agnostic (and before adding mistral api as an option), I ran the eval to confirm that adding the 1500-token cap with the existing configuration did not impact responses. The responses on the new eval (artifact `evals/runs/2026-12-31T19-49-51.json`) match exactly the previous eval artifact for every answer (word for word), metric score, and aggregate.
+    - Added capability to retry on 429 errors (rate limiting) and 5XX errors. `langchain-mistralai` includes this functionality in its class for embedding, but not for chat. We will need that capability if we start calling Mistral API for the chat chain.
 
 ## Step 15: Operational tooling
 - **Goal:** Add the model availability check script and record latency and token usage per eval run. Both are standalone operational improvements that do not change runtime behavior.
@@ -532,10 +533,13 @@ All test development in this plan follows this workflow. In each substep, an "Ad
    - `tests/unit/test_chat_ui.py`: a question over the length cap is rejected with a localized message and never reaches the chain; once the per-session message cap is reached, further questions are refused with a localized message; questions under both caps behave as today.
    - `tests/unit/test_chat_ui.py`, only if user questions are retained or used for training: a one-line data notice renders.
    - `tests/unit/configs/test_config_common.py`: the two cap constants exist and are positive.
-   - The registered-keys check in `tests/unit/i18n/test_messages.py` covers the new refusal and notice message keys in every locale.
+   - `tests/unit/utils/test_http_retry.py`: retries stop once a total wait budget is used up, even if retries remain.
+   - `tests/unit/test_chat_ui.py`: a chat call that still fails after retries (rate limit or server error) shows a localized "busy, try again" message instead of a raw error.
+   - The registered-keys check in `tests/unit/i18n/test_messages.py` covers the new refusal, busy, and notice message keys in every locale.
 3. **Implement**
    - A cap on question length and a per-session message cap in `st.session_state`, beside the response-token cap set in the Mistral provider support step. These bound casual abuse; the provider spend limit is the backstop.
    - Add both cap constants to `src/configs/common.py` and the refusal messages (and the data notice, if needed) through `src/i18n`.
+   - Bound the retry wait for web users: `RetryingTransport` (Mistral provider support step) can wait about 2.5 minutes in total (5 retries, up to 30 seconds each), which would be ok for eval runs but would be too long for a live user. Add a total wait budget to the transport.
 4. **Check In:** Confirm with the Product Owner.
 
 - **Update this plan:** After implementing, mark step `✅`, note deviations, update project structure. Full suite and mypy pass.
