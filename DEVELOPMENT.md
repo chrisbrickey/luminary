@@ -82,7 +82,7 @@ The unified `ingest.py` script runs the entire ingestion pipeline:
 - **Scrape phase:** Fetches source data from online sources, parses HTML, and saves documents as JSON files to target (at `corpus/raw/<document_id>/`, tracked in git)
 - **Embed phase:** Loads documents from storage, splits them into overlapping chunks with added metadata, embeds the chunks, and stores in a vector database (at `data/chroma_db/` in local env)
 
-_To run the scrape and embed scripts separately, see `docs/ingestion-pipeline-details.md`._
+_To run the scrape and embed scripts separately, see [docs/ingestion-pipeline-details.md](docs/ingestion-pipeline-details.md)._
 
 ```
 # run everything - all parts of ingestion pipeline for all sources and all authors
@@ -165,7 +165,7 @@ uv run autoflake --in-place --recursive --remove-all-unused-imports --remove-unu
 
 ## Run the Evaluation Harness
 
-See `src/eval/README.md` for detailed instructions and troubleshooting tips.
+See [src/eval/README.md](src/eval/README.md) for detailed instructions and troubleshooting tips.
 
 ```
 # Auto-discover latest golden dataset for default author

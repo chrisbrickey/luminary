@@ -64,7 +64,7 @@ III. EVALUATION PIPELINE
 load golden dataset -> invoke chat chain → apply all metrics → aggregate scores → persist eval run artifact
 ```
 
-_See `docs/ingestion-pipeline-details.md` for greater detail._
+_See [docs/ingestion-pipeline-details.md](docs/ingestion-pipeline-details.md) for greater detail._
 
 ### Project Structure
 
@@ -108,4 +108,4 @@ luminary/
 _*Tests that make http or grpc calls to confirm API contracts are tagged with 'external' annotation._
 
 ## Development
-See `DEVELOPMENT.md` for details and guidance, including local setup.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for details and guidance, including local setup.
